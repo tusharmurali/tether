@@ -1,0 +1,268 @@
+// Package lark connects the bridge to Lark (Feishu) as one bot, over the
+// platform's WebSocket long connection.
+package lark
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"strings"
+
+	sdk "github.com/larksuite/oapi-sdk-go/v3"
+	larkcore "github.com/larksuite/oapi-sdk-go/v3/core"
+	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
+	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
+	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
+	larkws "github.com/larksuite/oapi-sdk-go/v3/ws"
+
+	"github.com/tusharmurali/tether/internal/chat"
+)
+
+// Options identifies the bot.
+type Options struct {
+	AppID     string
+	AppSecret string
+	Domain    string // API base URL; empty means Feishu's
+}
+
+// Chat is a Lark bot.
+type Chat struct {
+	opts  Options
+	api   *sdk.Client
+	log   *slog.Logger
+	botID string // the bot's open_id, for spotting mentions of it
+	names names
+}
+
+// New prepares a connection and looks up the bot's own identity.
+func New(ctx context.Context, opts Options, log *slog.Logger) (*Chat, error) {
+	if opts.Domain == "" {
+		opts.Domain = sdk.FeishuBaseUrl
+	}
+	c := &Chat{opts: opts, log: log, api: sdk.NewClient(opts.AppID, opts.AppSecret,
+		sdk.WithOpenBaseUrl(opts.Domain), sdk.WithLogLevel(larkcore.LogLevelError))}
+
+	resp, err := c.api.Get(ctx, "/open-apis/bot/v3/info", nil, larkcore.AccessTokenTypeTenant)
+	if err != nil {
+		return nil, fmt.Errorf("look up bot: %w", err)
+	}
+	var info struct {
+		Code int    `json:"code"`
+		Msg  string `json:"msg"`
+		Bot  struct {
+			OpenID string `json:"open_id"`
+		} `json:"bot"`
+	}
+	if err := json.Unmarshal(resp.RawBody, &info); err != nil {
+		return nil, fmt.Errorf("look up bot: %w", err)
+	}
+	if info.Code != 0 || info.Bot.OpenID == "" {
+		return nil, fmt.Errorf("look up bot: code %d: %s", info.Code, info.Msg)
+	}
+	c.botID = info.Bot.OpenID
+	return c, nil
+}
+
+// Receive holds the long connection open and reconnects as needed.
+func (c *Chat) Receive(ctx context.Context, handle func(chat.Message)) error {
+	events := dispatcher.NewEventDispatcher("", "").OnP2MessageReceiveV1(
+		func(_ context.Context, ev *larkim.P2MessageReceiveV1) error {
+			// Lark redelivers an event that is not acknowledged within seconds,
+			// which is why handle must only queue the message and return.
+			if m, ok := c.message(ev); ok {
+				handle(m)
+			}
+			return nil
+		}).OnP2CardActionTrigger(
+		func(_ context.Context, ev *callback.CardActionTriggerEvent) (*callback.CardActionTriggerResponse, error) {
+			if m, ok := pressed(ev); ok {
+				handle(m)
+			}
+			return &callback.CardActionTriggerResponse{}, nil
+		})
+	ws := larkws.NewClient(c.opts.AppID, c.opts.AppSecret, larkws.WithEventHandler(events),
+		larkws.WithDomain(c.opts.Domain), larkws.WithLogLevel(larkcore.LogLevelError))
+	err := ws.Start(ctx)
+	if ctx.Err() != nil {
+		return nil
+	}
+	return err
+}
+
+// Reply posts a card, unless the chat's style is "agent" and the run is
+// under way: then it has Lark show the agent at work, and the card follows
+// with the answer.
+func (c *Chat) Reply(ctx context.Context, to chat.Message, v chat.View) (chat.Reply, error) {
+	r := &reply{c: c, post: func(content string) (string, error) {
+		resp, err := c.api.Im.Message.Reply(ctx, larkim.NewReplyMessageReqBuilder().MessageId(to.ID).
+			Body(larkim.NewReplyMessageReqBodyBuilder().MsgType("interactive").Content(content).Build()).Build())
+		if err != nil {
+			return "", err
+		}
+		if !resp.Success() {
+			return "", fmt.Errorf("reply: code %d: %s", resp.Code, resp.Msg)
+		}
+		return *resp.Data.MessageId, nil
+	}}
+	if v.Settings["style"] == "agent" && v.State == chat.Running {
+		p, err := c.progress(ctx, to, r)
+		if err == nil {
+			return p, p.Update(ctx, v)
+		}
+		c.log.Warn("lark would not show the agent at work, so a card does", "err", err)
+	}
+	return r, r.Update(ctx, v)
+}
+
+func (c *Chat) Send(ctx context.Context, chatID string, v chat.View) (chat.Reply, error) {
+	r := &reply{c: c, post: func(content string) (string, error) {
+		resp, err := c.api.Im.Message.Create(ctx, larkim.NewCreateMessageReqBuilder().ReceiveIdType("chat_id").
+			Body(larkim.NewCreateMessageReqBodyBuilder().ReceiveId(chatID).MsgType("interactive").Content(content).Build()).Build())
+		if err != nil {
+			return "", err
+		}
+		if !resp.Success() {
+			return "", fmt.Errorf("send: code %d: %s", resp.Code, resp.Msg)
+		}
+		return *resp.Data.MessageId, nil
+	}}
+	return r, r.Update(ctx, v)
+}
+
+func (c *Chat) React(ctx context.Context, id, emoji string) error {
+	resp, err := c.api.Im.MessageReaction.Create(ctx, larkim.NewCreateMessageReactionReqBuilder().MessageId(id).
+		Body(larkim.NewCreateMessageReactionReqBodyBuilder().
+			ReactionType(larkim.NewEmojiBuilder().EmojiType(emoji).Build()).Build()).Build())
+	if err != nil {
+		return err
+	}
+	if !resp.Success() {
+		return fmt.Errorf("react: code %d: %s", resp.Code, resp.Msg)
+	}
+	return nil
+}
+
+// pressed converts the press of a card's stop button.
+func pressed(ev *callback.CardActionTriggerEvent) (chat.Message, bool) {
+	if ev.Event == nil || ev.Event.Action == nil || ev.Event.Operator == nil || ev.Event.Context == nil {
+		return chat.Message{}, false
+	}
+	stop, _ := ev.Event.Action.Value["stop"].(string)
+	return chat.Message{
+		ID:       ev.Event.Context.OpenMessageID,
+		ChatID:   ev.Event.Context.OpenChatID,
+		SenderID: ev.Event.Operator.OpenID,
+		Stop:     stop,
+	}, stop != ""
+}
+
+// message converts a Lark event. It reports false for message types the
+// bridge does not read yet.
+func (c *Chat) message(ev *larkim.P2MessageReceiveV1) (chat.Message, bool) {
+	if ev.Event == nil || ev.Event.Message == nil || ev.Event.Sender == nil {
+		return chat.Message{}, false
+	}
+	in := ev.Event.Message
+	m := chat.Message{
+		ID:       str(in.MessageId),
+		ChatID:   str(in.ChatId),
+		ThreadID: str(in.ThreadId),
+		Direct:   str(in.ChatType) == "p2p",
+		FromBot:  str(ev.Event.Sender.SenderType) != "user",
+	}
+	if id := ev.Event.Sender.SenderId; id != nil {
+		m.SenderID = str(id.OpenId)
+	}
+	body, ok := read(str(in.MessageType), str(in.Content))
+	text := body.text
+	m.ReplyTo, m.Forwarded, m.Files = str(in.ParentId), body.forwarded, body.files
+	if !ok {
+		c.log.Debug("unread message type", "type", str(in.MessageType), "id", m.ID)
+		return chat.Message{}, false
+	}
+	// Text carries each mention as a placeholder key. The bot's own is dropped
+	// and the rest become names.
+	for _, mention := range in.Mentions {
+		name := "@" + str(mention.Name)
+		if mention.Id != nil && str(mention.Id.OpenId) == c.botID {
+			m.Mentioned, name = true, ""
+		}
+		text = strings.ReplaceAll(text, str(mention.Key), name)
+	}
+	m.Text = strings.TrimSpace(text)
+	return m, true
+}
+
+// content is what a message holds.
+type content struct {
+	text      string
+	files     []chat.File
+	forwarded bool // it carries other messages; text is then empty
+}
+
+// read takes a message's content apart. It reports false for the kinds of
+// message the bridge does not read, such as stickers and cards.
+func read(msgType, raw string) (content, bool) {
+	var body struct {
+		Text     string `json:"text"`
+		ImageKey string `json:"image_key"`
+		FileKey  string `json:"file_key"`
+		FileName string `json:"file_name"`
+		Title    string `json:"title"`
+		Content  [][]struct {
+			Tag      string `json:"tag"`
+			Text     string `json:"text"`
+			Href     string `json:"href"`
+			UserID   string `json:"user_id"`
+			ImageKey string `json:"image_key"`
+			FileKey  string `json:"file_key"`
+		} `json:"content"`
+	}
+	if msgType != "merge_forward" && json.Unmarshal([]byte(raw), &body) != nil {
+		return content{}, false
+	}
+	switch msgType {
+	case "text":
+		return content{text: body.Text}, true
+	case "image":
+		return content{files: []chat.File{{Key: body.ImageKey, Kind: "image"}}}, true
+	case "file", "audio", "media":
+		return content{files: []chat.File{{Key: body.FileKey, Name: body.FileName, Kind: "file"}}}, true
+	case "merge_forward":
+		return content{forwarded: true}, true
+	case "post":
+		var c content
+		var b strings.Builder
+		if body.Title != "" {
+			b.WriteString(body.Title + "\n")
+		}
+		for _, line := range body.Content {
+			for _, node := range line {
+				switch node.Tag {
+				case "at":
+					b.WriteString(node.UserID) // a mention key, resolved by the caller
+				case "a":
+					b.WriteString(node.Text + " (" + node.Href + ")")
+				case "img":
+					c.files = append(c.files, chat.File{Key: node.ImageKey, Kind: "image"})
+				case "media":
+					c.files = append(c.files, chat.File{Key: node.FileKey, Kind: "file"})
+				default:
+					b.WriteString(node.Text)
+				}
+			}
+			b.WriteString("\n")
+		}
+		c.text = b.String()
+		return c, true
+	}
+	return content{}, false
+}
+
+func str(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
+}

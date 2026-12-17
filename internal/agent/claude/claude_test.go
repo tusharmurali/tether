@@ -1,0 +1,230 @@
+package claude
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tusharmurali/tether/internal/agent"
+)
+
+func TestParse(t *testing.T) {
+	tests := []struct {
+		name string
+		line string
+		want agent.Event
+		ok   bool
+	}{
+		{"init", `{"type":"system","subtype":"init","session_id":"s1"}`,
+			agent.Event{Kind: agent.Started, SessionID: "s1"}, true},
+		{"text delta", `{"type":"stream_event","parent_tool_use_id":null,"event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hi"}}}`,
+			agent.Event{Kind: agent.Text, Text: "hi"}, true},
+		{"thinking delta", `{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"hm"}}}`,
+			agent.Event{Kind: agent.Thinking, Text: "hm"}, true},
+		{"subagent text is not the answer", `{"type":"stream_event","parent_tool_use_id":"toolu_1","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"x"}}}`,
+			agent.Event{}, false},
+		{"tool use", `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"ls"}}]}}`,
+			agent.Event{Kind: agent.ToolUse, Tool: "Bash", ToolID: "toolu_1", ToolInput: json.RawMessage(`{"command":"ls"}`)}, true},
+		{"tool result", `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"a.txt","is_error":false}]}}`,
+			agent.Event{Kind: agent.ToolResult, ToolID: "toolu_1", Text: "a.txt"}, true},
+		{"failed tool result in blocks", `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_1","content":[{"type":"text","text":"no such "},{"type":"text","text":"file"}],"is_error":true}]}}`,
+			agent.Event{Kind: agent.ToolResult, ToolID: "toolu_1", Text: "no such file", Err: "failed"}, true},
+		{"a subagent's tool result", `{"type":"user","parent_tool_use_id":"toolu_9","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"x"}]}}`,
+			agent.Event{}, false},
+		{"the bridge's own message", `{"type":"user","message":{"content":"hello"}}`, agent.Event{}, false},
+		{"assistant text is skipped", `{"type":"assistant","message":{"content":[{"type":"text","text":"hi"}]}}`,
+			agent.Event{}, false},
+		{"compacted", `{"type":"system","subtype":"compact_boundary"}`,
+			agent.Event{Kind: agent.Compacted}, true},
+		{"result", `{"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"s1","total_cost_usd":0.25,"usage":{"input_tokens":4,"cache_creation_input_tokens":100,"cache_read_input_tokens":1000,"output_tokens":83}}`,
+			agent.Event{Kind: agent.TurnEnd, Text: "done", SessionID: "s1", Usage: agent.Usage{InputTokens: 1104, OutputTokens: 83}}, true},
+		{"interrupted result", `{"type":"result","subtype":"error_during_execution","is_error":true,"result":"","session_id":"s1"}`,
+			agent.Event{Kind: agent.TurnEnd, SessionID: "s1", Err: "error_during_execution"}, true},
+		{"other system line", `{"type":"system","subtype":"status"}`, agent.Event{}, false},
+		{"not json", `Waiting for background work`, agent.Event{}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := parse([]byte(tt.line))
+			if ok != tt.ok {
+				t.Fatalf("ok = %v, want %v", ok, tt.ok)
+			}
+			gotJSON, _ := json.Marshal(got)
+			wantJSON, _ := json.Marshal(tt.want)
+			if string(gotJSON) != string(wantJSON) {
+				t.Errorf("got %s, want %s", gotJSON, wantJSON)
+			}
+		})
+	}
+}
+
+// fake is a stand-in agent: a shell script that answers each input line with
+// one result line, so the process handling is tested without Claude.
+const fake = `#!/bin/sh
+echo '{"type":"system","subtype":"init","session_id":"fake"}'
+while IFS= read -r line; do
+  echo '{"type":"result","subtype":"success","result":"ok","session_id":"fake","usage":{"input_tokens":3,"output_tokens":4}}'
+done`
+
+// script writes an executable shell script and returns its path. The driver's
+// own stream-json flags reach it as arguments, which the scripts ignore.
+func script(t *testing.T, body string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "agent")
+	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func next(t *testing.T, s agent.Session, kind agent.Kind) agent.Event {
+	t.Helper()
+	timeout := time.After(120 * time.Second)
+	for {
+		select {
+		case ev, ok := <-s.Events():
+			if !ok {
+				t.Fatalf("session ended while waiting for event kind %d", kind)
+			}
+			if ev.Kind == kind {
+				return ev
+			}
+		case <-timeout:
+			t.Fatalf("timed out waiting for event kind %d", kind)
+		}
+	}
+}
+
+func TestSessionLifecycle(t *testing.T) {
+	a := &Agent{Command: script(t, fake)}
+	s, err := a.Start(context.Background(), agent.Options{Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ev := next(t, s, agent.Started); ev.SessionID != "fake" {
+		t.Errorf("session id = %q", ev.SessionID)
+	}
+	for range 2 {
+		if err := s.Send(agent.Message{Text: "hello"}); err != nil {
+			t.Fatal(err)
+		}
+		want := agent.Usage{InputTokens: 3, OutputTokens: 4}
+		if ev := next(t, s, agent.TurnEnd); ev.Text != "ok" || ev.Usage != want {
+			t.Errorf("result = %q, usage %+v", ev.Text, ev.Usage)
+		}
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, open := <-s.Events(); open {
+		t.Error("events still open after Close")
+	}
+}
+
+func TestKilledFromOutside(t *testing.T) {
+	a := &Agent{Command: script(t, "#!/bin/sh\nkill -KILL $$\n")}
+	s, err := a.Start(context.Background(), agent.Options{Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ev := next(t, s, agent.Killed); !strings.Contains(ev.Err, "memory") {
+		t.Errorf("killed event = %+v", ev)
+	}
+	if _, open := <-s.Events(); open {
+		t.Error("events still open after the process was killed")
+	}
+}
+
+func TestWrapped(t *testing.T) {
+	// The wrapper runs the agent as a child and passes on its exit status,
+	// as a sandbox does.
+	wrap := []string{"sh", "-c", `"$@"`, "sh"}
+	a := &Agent{Command: script(t, fake)}
+	s, err := a.Start(context.Background(), agent.Options{Dir: t.TempDir(), Wrap: wrap})
+	if err != nil {
+		t.Fatal(err)
+	}
+	next(t, s, agent.Started)
+	if err := s.Send(agent.Message{Text: "hello"}); err != nil {
+		t.Fatal(err)
+	}
+	if ev := next(t, s, agent.TurnEnd); ev.Text != "ok" {
+		t.Errorf("result = %q", ev.Text)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	a = &Agent{Command: script(t, "#!/bin/sh\nkill -KILL $$\n")}
+	if s, err = a.Start(context.Background(), agent.Options{Dir: t.TempDir(), Wrap: wrap}); err != nil {
+		t.Fatal(err)
+	}
+	next(t, s, agent.Killed)
+}
+
+func TestCloseKillsAProcessThatIgnoresInput(t *testing.T) {
+	a := &Agent{Command: script(t, "#!/bin/sh\ntrap '' TERM\nwhile :; do sleep 1; done\n"), Grace: 200 * time.Millisecond}
+	s, err := a.Start(context.Background(), agent.Options{Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { s.Close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close did not return")
+	}
+}
+
+// TestLive drives a real Claude Code process. It needs a logged-in claude and
+// spends a few short model calls, so it only runs when TETHER_LIVE is set.
+func TestLive(t *testing.T) {
+	if os.Getenv("TETHER_LIVE") == "" {
+		t.Skip("set TETHER_LIVE=1 to run against a real claude")
+	}
+	s, err := (&Agent{Stderr: os.Stderr}).Start(context.Background(), agent.Options{Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	const first, second = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
+	s.Send(agent.Message{ID: first, Text: "Reply with exactly the word: one"})
+	id := next(t, s, agent.Started).SessionID
+	if id == "" {
+		t.Error("no session id")
+	}
+	end := next(t, s, agent.TurnEnd)
+	if end.Text != "one" || end.Err != "" {
+		t.Errorf("turn 1 = %+v", end)
+	}
+	t.Logf("turn 1 answered %v", end.Answered)
+
+	// A message sent with Now during a long answer cuts that answer short.
+	s.Send(agent.Message{Text: "Write the integers from 1 to 400, one per line, and nothing else."})
+	next(t, s, agent.Text)
+	s.Send(agent.Message{ID: second, Text: "Stop and reply with exactly the word: steered", Priority: agent.Now})
+	cut := next(t, s, agent.TurnEnd)
+	if strings.Contains(cut.Text, "400") {
+		t.Error("the long answer was not cut short")
+	}
+	end = next(t, s, agent.TurnEnd)
+	if end.Text != "steered" {
+		t.Errorf("steered turn = %+v", end)
+	}
+	t.Logf("steered turn answered %v", end.Answered)
+
+	s.Send(agent.Message{Text: "Write the integers from 1 to 400, one per line, and nothing else."})
+	next(t, s, agent.Text)
+	if err := s.Interrupt(); err != nil {
+		t.Fatal(err)
+	}
+	if end = next(t, s, agent.TurnEnd); end.Err == "" {
+		t.Errorf("interrupted turn reported no error: %+v", end)
+	}
+}

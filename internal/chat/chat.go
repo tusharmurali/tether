@@ -1,0 +1,176 @@
+// Package chat defines what the bridge needs from a chat platform.
+package chat
+
+import (
+	"context"
+	"strings"
+	"time"
+)
+
+// Settings are the settings a chat or a thread can have a value of its own
+// of, each with the values it can take:
+//
+//	respond    which messages in a group are answered
+//	bots       which messages from other bots are answered
+//	style      what a reply is: a card, or the platform's own display of an
+//	           agent at work, followed by a card with the answer
+//	steps      whether a reply lists the agent's tool calls, and whether the
+//	           list starts open
+//	reasoning  the same for the agent's reasoning
+//	footer     whether a finished reply says how long the run took and what
+//	           it used
+//	streaming  whether the platform types an answer out as it is written
+var Settings = map[string][]string{
+	"respond":   {"mention", "always", "never"},
+	"bots":      {"ignore", "mention"},
+	"style":     {"card", "agent"},
+	"steps":     {"open", "collapsed", "off"},
+	"reasoning": {"off", "collapsed", "open"},
+	"footer":    {"off", "on"},
+	"streaming": {"off", "on"},
+}
+
+// Message is one incoming chat message.
+type Message struct {
+	ID        string
+	ChatID    string
+	ThreadID  string // empty outside a thread
+	SenderID  string
+	Direct    bool // a one-to-one chat with the bot
+	Mentioned bool // the bot was mentioned
+	FromBot   bool
+	Text      string
+	ReplyTo   string // the ID of the message it replies to, if any
+	Forwarded bool   // it carries other messages, which Detail reads
+	Files     []File // its attachments, which Detail fetches
+	// Stop is set when this is not a message but a press of a reply's stop
+	// control: it holds that reply's View.Stop, and ID names the reply.
+	Stop string
+}
+
+// File is an attachment of a message, not yet fetched.
+type File struct {
+	Key  string // names it on the platform
+	Name string // its file name, if it has one
+	Kind string // how the platform classes it
+}
+
+// Detail is what a message refers to but does not carry.
+type Detail struct {
+	Sender    string   // the sender's name
+	Chat      string   // the chat's name; empty for a direct chat
+	Files     []string // where its attachments were saved
+	ReplyTo   *Quote   // the message it replies to
+	Forwarded []Quote  // the messages it carries
+}
+
+// Quote is a message shown to the agent for context.
+type Quote struct {
+	Sender string
+	At     time.Time
+	Text   string
+	Files  []string // where its attachments were saved, if they were fetched
+}
+
+// Scope names the conversation a message belongs to. Each scope has its own
+// agent session: a thread has one, and so does the rest of its chat.
+func (m Message) Scope() string {
+	if m.ThreadID == "" {
+		return m.ChatID
+	}
+	return m.ChatID + ":" + m.ThreadID
+}
+
+// State is where a reply stands.
+type State int
+
+const (
+	Running State = iota
+	Done
+	Stopped // someone stopped the run
+	Failed
+)
+
+// Kind is what an Item of a reply is.
+type Kind int
+
+const (
+	Text    Kind = iota // some of the answer, in Markdown
+	Thought             // some of the agent's reasoning
+	Tool                // a tool call
+)
+
+// Item is one thing the agent wrote or did during a run.
+type Item struct {
+	Kind Kind
+	Text string // the writing, or a tool call's input
+	// The rest describe a tool call.
+	ID     string // names the call
+	Tool   string // the tool's name
+	Done   bool   // the call has returned
+	Failed bool   // and it returned an error
+}
+
+// Usage is what a run used, as the agent reckons it.
+type Usage struct {
+	InputTokens  int
+	OutputTokens int
+}
+
+// View is a reply as the bridge wants it shown. The platform decides how.
+type View struct {
+	State State
+	Items []Item // what the agent has written and done so far, in order
+	Note  string // why the run stopped or failed, when there is more to say
+	// Stop, when set, has a running reply offer a stop control. Pressing it
+	// is received as a Message whose Stop holds this value.
+	Stop string
+	// Took and Usage are set once the run has ended.
+	Took  time.Duration
+	Usage Usage
+	// Settings holds the chat's value of each of Settings, for those that
+	// say how a reply looks. The bridge's own short replies have none.
+	Settings map[string]string
+}
+
+// Say returns a finished reply of plain text.
+func Say(text string) View {
+	return View{State: Done, Items: []Item{{Text: text}}}
+}
+
+// Text returns the answer: everything of kind Text, a blank line between.
+func (v View) Text() string {
+	var parts []string
+	for _, item := range v.Items {
+		if item.Kind == Text && item.Text != "" {
+			parts = append(parts, item.Text)
+		}
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+// Reply is a message the bot posted. It is used by one goroutine at a time.
+type Reply interface {
+	// Update replaces what the message shows.
+	Update(ctx context.Context, v View) error
+}
+
+// Chat is a connection to a chat platform as one bot.
+type Chat interface {
+	// Receive calls handle for each incoming message until ctx ends. Calls
+	// may overlap, and two messages sent close together may arrive in
+	// either order. handle must return quickly.
+	Receive(ctx context.Context, handle func(Message)) error
+	// Reply posts v as a reply to a message.
+	Reply(ctx context.Context, to Message, v View) (Reply, error)
+	// Send posts v in the chat with the given ID, as a message of its own.
+	Send(ctx context.Context, chatID string, v View) (Reply, error)
+	// Detail looks up what a message refers to, saving attachments under
+	// dir. It returns what it could get: a part that fails is left empty.
+	Detail(ctx context.Context, m Message, dir string) Detail
+	// History returns up to n of the latest messages of a chat, or of one
+	// thread of it, oldest first.
+	History(ctx context.Context, chatID, threadID string, n int) ([]Quote, error)
+	// React adds an emoji reaction to a message.
+	React(ctx context.Context, id, emoji string) error
+}

@@ -1,0 +1,1132 @@
+package session
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/tusharmurali/tether/internal/agent"
+	"github.com/tusharmurali/tether/internal/chat"
+	"github.com/tusharmurali/tether/internal/store"
+)
+
+// fakeChat records what the bridge shows. Messages are fed in through in.
+type fakeChat struct {
+	in chan chat.Message
+
+	mu     sync.Mutex
+	cards  map[string]chat.View // by card ID
+	to     map[string]string    // card ID -> message replied to
+	order  []string
+	change chan struct{}
+
+	refuseUpdates atomic.Bool          // cards can no longer be changed
+	first         map[string]chat.View // each card as it was first posted
+	detail        chat.Detail          // what Detail returns
+	detailed      []chat.Message       // what Detail was asked about
+}
+
+func (c *fakeChat) Detail(_ context.Context, m chat.Message, _ string) chat.Detail {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.detailed = append(c.detailed, m)
+	d := c.detail
+	if m.ReplyTo == "" {
+		d.ReplyTo = nil
+	}
+	return d
+}
+
+func (c *fakeChat) History(_ context.Context, chatID, threadID string, n int) ([]chat.Quote, error) {
+	return []chat.Quote{{Sender: "Ana", At: time.Date(2026, 1, 2, 15, 4, 0, 0, time.UTC), Text: fmt.Sprint(n, " asked of ", chatID, threadID)}}, nil
+}
+
+func newFakeChat() *fakeChat {
+	return &fakeChat{in: make(chan chat.Message), cards: map[string]chat.View{}, to: map[string]string{}, change: make(chan struct{}, 1024)}
+}
+
+func (c *fakeChat) Receive(ctx context.Context, handle func(chat.Message)) error {
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case m := <-c.in:
+			handle(m)
+		}
+	}
+}
+
+func (c *fakeChat) Reply(_ context.Context, msg chat.Message, v chat.View) (chat.Reply, error) {
+	return c.post(msg.ID, v)
+}
+
+func (c *fakeChat) post(to string, v chat.View) (chat.Reply, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	id := "card" + string(rune('1'+len(c.order)))
+	c.cards[id], c.to[id] = v, to
+	if c.first == nil {
+		c.first = map[string]chat.View{}
+	}
+	c.first[id] = v
+	c.order = append(c.order, id)
+	c.change <- struct{}{}
+	return fakeReply{c, id}, nil
+}
+
+func (c *fakeChat) Send(ctx context.Context, chatID string, v chat.View) (chat.Reply, error) {
+	return c.post("chat:"+chatID, v)
+}
+
+type fakeReply struct {
+	c  *fakeChat
+	id string
+}
+
+func (r fakeReply) Update(_ context.Context, v chat.View) error {
+	if r.c.refuseUpdates.Load() {
+		return errors.New("the card is gone")
+	}
+	r.c.mu.Lock()
+	defer r.c.mu.Unlock()
+	r.c.cards[r.id] = v
+	r.c.change <- struct{}{}
+	return nil
+}
+
+func (c *fakeChat) React(context.Context, string, string) error { return nil }
+
+// reply waits for the n-th reply (from 1) to reach a final state and returns it.
+func (c *fakeChat) reply(t testing.TB, n int) (chat.View, string) {
+	t.Helper()
+	return c.await(t, n, func(v chat.View) bool { return v.State != chat.Running })
+}
+
+// await waits until the n-th reply (from 1) satisfies ok and returns it.
+func (c *fakeChat) await(t testing.TB, n int, ok func(chat.View) bool) (chat.View, string) {
+	t.Helper()
+	timeout := time.After(5 * time.Second)
+	for {
+		c.mu.Lock()
+		if len(c.order) >= n {
+			id := c.order[n-1]
+			if v := c.cards[id]; ok(v) {
+				to := c.to[id]
+				c.mu.Unlock()
+				return v, to
+			}
+		}
+		c.mu.Unlock()
+		select {
+		case <-c.change:
+		case <-timeout:
+			t.Fatalf("reply %d never got there", n)
+		}
+	}
+}
+
+// fakeAgent starts scripted sessions and records how each was started.
+type fakeAgent struct {
+	mu       sync.Mutex
+	starts   []agent.Options
+	sessions []*fakeSession
+}
+
+func (a *fakeAgent) Start(_ context.Context, opts agent.Options) (agent.Session, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	s := &fakeSession{events: make(chan agent.Event, 64), hold: make(chan struct{})}
+	a.starts = append(a.starts, opts)
+	a.sessions = append(a.sessions, s)
+	s.events <- agent.Event{Kind: agent.Started, SessionID: "session" + string(rune('0'+len(a.starts)))}
+	return s, nil
+}
+
+func (a *fakeAgent) started() []agent.Options {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]agent.Options(nil), a.starts...)
+}
+
+func (a *fakeAgent) session(i int) *fakeSession {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.sessions[i]
+}
+
+// fakeSession answers "hello" with "hi", and treats "long" as a turn that runs
+// until it is interrupted or the process is killed.
+type fakeSession struct {
+	events chan agent.Event
+	hold   chan struct{}
+	once   sync.Once
+	closed atomic.Bool
+	mu     sync.Mutex
+	texts  []string // what it was sent
+}
+
+func (s *fakeSession) sent() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.texts...)
+}
+
+// finish ends a "long" turn.
+func (s *fakeSession) finish() {
+	s.events <- agent.Event{Kind: agent.Text, Text: ", finished"}
+	s.events <- agent.Event{Kind: agent.TurnEnd, Text: ", finished"}
+}
+
+func (s *fakeSession) Send(m agent.Message) error {
+	s.mu.Lock()
+	s.texts = append(s.texts, m.Text)
+	s.mu.Unlock()
+	switch m.Text {
+	case "long":
+		s.events <- agent.Event{Kind: agent.Text, Text: "working"}
+	case "look":
+		s.events <- agent.Event{Kind: agent.Text, Text: "Looking."}
+		s.events <- agent.Event{Kind: agent.ToolUse, Tool: "Bash", ToolInput: []byte(`{"command":"ls"}`)}
+		s.events <- agent.Event{Kind: agent.Text, Text: "Found it."}
+		s.events <- agent.Event{Kind: agent.TurnEnd, Text: "Found it.", Answered: []string{m.ID}}
+	default:
+		s.events <- agent.Event{Kind: agent.Thinking, Text: "let me "}
+		s.events <- agent.Event{Kind: agent.Thinking, Text: "look"}
+		s.events <- agent.Event{Kind: agent.ToolUse, ToolID: "t1", Tool: "Bash", ToolInput: []byte(`{"command":"ls"}`)}
+		s.events <- agent.Event{Kind: agent.ToolResult, ToolID: "t1", Err: "failed"}
+		s.events <- agent.Event{Kind: agent.Text, Text: "h"}
+		s.events <- agent.Event{Kind: agent.Text, Text: "i"}
+		s.events <- agent.Event{Kind: agent.TurnEnd, Text: "hi", Answered: []string{m.ID}, Usage: agent.Usage{InputTokens: 10, OutputTokens: 2}}
+	}
+	return nil
+}
+
+func (s *fakeSession) Interrupt() error {
+	s.events <- agent.Event{Kind: agent.TurnEnd, Err: "error_during_execution"}
+	return nil
+}
+
+func (s *fakeSession) Events() <-chan agent.Event { return s.events }
+
+func (s *fakeSession) Close() error {
+	s.once.Do(func() { s.closed.Store(true); close(s.events) })
+	return nil
+}
+
+type fixture struct {
+	chat  *fakeChat
+	agent *fakeAgent
+	m     *Manager
+	store *store.Store
+	ctx   context.Context // what Run was called with
+	done  chan struct{}   // closed when Run returns
+	stop  func()
+}
+
+func start(t *testing.T, dbPath string) *fixture {
+	t.Helper()
+	return startWith(t, dbPath, Config{})
+}
+
+func startWith(t testing.TB, dbPath string, cfg Config) *fixture {
+	t.Helper()
+	st, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Priority = agent.Next; cfg.Dir == "" {
+		cfg.Dir = "/work"
+	}
+	f := &fixture{chat: newFakeChat(), agent: &fakeAgent{}, store: st, done: make(chan struct{})}
+	f.m = NewManager(f.chat, f.agent, st, cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ctx, cancel := context.WithCancel(context.Background())
+	f.ctx = ctx
+	go func() { f.m.Run(ctx); close(f.done) }()
+	f.stop = func() { cancel(); <-f.done; st.Close() }
+	return f
+}
+
+// eventually waits for ok to hold.
+func eventually(t testing.TB, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); !ok(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("never happened: %s", what)
+		}
+	}
+}
+
+func direct(id, text string) chat.Message {
+	return chat.Message{ID: id, ChatID: "chat", Direct: true, Text: text}
+}
+
+func TestAnswerAndWarmSession(t *testing.T) {
+	f := start(t, filepath.Join(t.TempDir(), "db"))
+	defer f.stop()
+
+	f.chat.in <- direct("m1", "hello")
+	v, to := f.chat.reply(t, 1)
+	if v.Text() != "hi" || v.State != chat.Done || to != "m1" {
+		t.Errorf("reply 1 = %+v to %s", v, to)
+	}
+	want := chat.Item{Kind: chat.Tool, ID: "t1", Tool: "Bash", Text: `{"command":"ls"}`, Done: true, Failed: true}
+	if tools := of(v, chat.Tool); len(tools) != 1 || tools[0] != want {
+		t.Errorf("tool calls = %+v", tools)
+	}
+	if v.Usage != (chat.Usage{InputTokens: 10, OutputTokens: 2}) || v.Took <= 0 {
+		t.Errorf("usage = %+v, took %v", v.Usage, v.Took)
+	}
+
+	f.chat.in <- direct("m2", "hello")
+	if v, to := f.chat.reply(t, 2); v.Text() != "hi" || to != "m2" {
+		t.Errorf("reply 2 = %+v to %s", v, to)
+	}
+	// What the agent writes before a step is part of the answer too.
+	f.chat.in <- direct("m3", "look")
+	if v, _ := f.chat.reply(t, 3); v.Text() != "Looking.\n\nFound it." {
+		t.Errorf("reply 3 = %q", v.Text())
+	}
+	if n := len(f.agent.started()); n != 1 {
+		t.Errorf("agent started %d times for three messages, want 1", n)
+	}
+}
+
+func TestIgnoresWhatIsNotForTheBot(t *testing.T) {
+	f := start(t, filepath.Join(t.TempDir(), "db"))
+	defer f.stop()
+
+	f.chat.in <- chat.Message{ID: "g1", ChatID: "group", Text: "hello"}                                 // not mentioned
+	f.chat.in <- chat.Message{ID: "b1", ChatID: "group", Mentioned: true, FromBot: true, Text: "hello"} // another bot
+	f.chat.in <- direct("m1", "hello")
+	f.chat.in <- direct("m1", "hello") // delivered twice
+	f.chat.reply(t, 1)
+	f.chat.in <- direct("m2", "/status")
+	if v, _ := f.chat.reply(t, 2); !strings.Contains(v.Text(), "idle") {
+		t.Errorf("status = %q; a second reply to m1 would have come first", v.Text())
+	}
+}
+
+func TestEachThreadHasItsOwnSession(t *testing.T) {
+	f := start(t, filepath.Join(t.TempDir(), "db"))
+	defer f.stop()
+
+	f.chat.in <- chat.Message{ID: "m1", ChatID: "group", Mentioned: true, Text: "hello"}
+	f.chat.in <- chat.Message{ID: "m2", ChatID: "group", ThreadID: "t1", Mentioned: true, Text: "hello"}
+	f.chat.reply(t, 1)
+	f.chat.reply(t, 2)
+	if n := len(f.agent.started()); n != 2 {
+		t.Errorf("agent started %d times for two scopes, want 2", n)
+	}
+}
+
+func TestStop(t *testing.T) {
+	f := start(t, filepath.Join(t.TempDir(), "db"))
+	defer f.stop()
+
+	f.chat.in <- direct("m1", "/stop")
+	if v, _ := f.chat.reply(t, 1); v.Text() != "Nothing is running." {
+		t.Errorf("idle stop = %q", v.Text())
+	}
+	f.chat.in <- direct("m2", "long")
+	f.chat.in <- direct("m3", "/stop")
+	if v, _ := f.chat.reply(t, 2); v.State != chat.Stopped || v.Text() != "working" || v.Note != "" {
+		t.Errorf("stopped reply = %+v", v)
+	}
+	// The process survives a stop.
+	f.chat.in <- direct("m4", "hello")
+	f.chat.reply(t, 3)
+	if n := len(f.agent.started()); n != 1 {
+		t.Errorf("agent started %d times, want 1", n)
+	}
+}
+
+func TestAgentDiesMidTurn(t *testing.T) {
+	f := start(t, filepath.Join(t.TempDir(), "db"))
+	defer f.stop()
+
+	f.chat.in <- direct("m1", "long")
+	f.chat.await(t, 1, func(v chat.View) bool { return v.Text() == "working" })
+	f.agent.session(0).Close() // the process exits on its own
+	v, _ := f.chat.reply(t, 1)
+	if v.State != chat.Failed || !strings.Contains(v.Note, "stopped unexpectedly") {
+		t.Errorf("reply after exit = %+v", v)
+	}
+
+	// The conversation is not stuck: the next message starts a process that resumes it.
+	f.chat.in <- direct("m2", "hello")
+	if v, _ := f.chat.reply(t, 2); v.Text() != "hi" {
+		t.Errorf("reply after restart = %+v", v)
+	}
+	starts := f.agent.started()
+	if len(starts) != 2 || starts[1].Resume != "session1" {
+		t.Errorf("starts = %+v, want a second start resuming session1", starts)
+	}
+}
+
+func TestNewSessionAndRestart(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "db")
+	f := start(t, db)
+	f.chat.in <- direct("m1", "hello")
+	f.chat.reply(t, 1)
+	f.stop()
+
+	// A restarted bridge resumes the saved session.
+	f = start(t, db)
+	f.chat.in <- direct("m2", "hello")
+	f.chat.reply(t, 1)
+	if got := f.agent.started()[0]; got.Resume != "session1" || got.Dir != "/work" {
+		t.Errorf("start after restart = %+v", got)
+	}
+
+	// /new forgets it.
+	f.chat.in <- direct("m3", "/new")
+	f.chat.reply(t, 2)
+	f.chat.in <- direct("m4", "hello")
+	f.chat.reply(t, 3)
+	if got := f.agent.started()[1]; got.Resume != "" {
+		t.Errorf("start after /new resumed %q", got.Resume)
+	}
+	f.stop()
+}
+
+func TestIdleProcessIsClosedAndResumed(t *testing.T) {
+	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{Idle: 30 * time.Millisecond})
+	defer f.stop()
+
+	f.chat.in <- direct("m1", "hello")
+	f.chat.reply(t, 1)
+	eventually(t, "the idle process is closed", f.agent.session(0).closed.Load)
+
+	f.chat.in <- direct("m2", "hello")
+	f.chat.reply(t, 2)
+	if starts := f.agent.started(); len(starts) != 2 || starts[1].Resume != "session1" {
+		t.Errorf("starts = %+v, want a second start resuming session1", starts)
+	}
+}
+
+func TestOnlySoManyIdleProcesses(t *testing.T) {
+	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{MaxWarm: 1})
+	defer f.stop()
+
+	f.chat.in <- chat.Message{ID: "a1", ChatID: "a", Direct: true, Text: "hello"}
+	f.chat.reply(t, 1)
+	f.chat.in <- chat.Message{ID: "b1", ChatID: "b", Direct: true, Text: "hello"}
+	f.chat.reply(t, 2)
+	eventually(t, "the longest-idle process is closed", f.agent.session(0).closed.Load)
+	if f.agent.session(1).closed.Load() {
+		t.Error("the newest process was closed too")
+	}
+}
+
+func TestQuietConversationStartsFresh(t *testing.T) {
+	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{Rotate: 30 * time.Millisecond})
+	defer f.stop()
+
+	f.chat.in <- direct("m1", "hello")
+	f.chat.reply(t, 1)
+	f.chat.in <- direct("m2", "hello") // at once: the same session
+	f.chat.reply(t, 2)
+	time.Sleep(60 * time.Millisecond)
+	f.chat.in <- direct("m3", "hello")
+	f.chat.reply(t, 3)
+	starts := f.agent.started()
+	if len(starts) != 2 || starts[1].Resume != "" {
+		t.Errorf("starts = %+v, want a second start with nothing resumed", starts)
+	}
+	if !f.agent.session(0).closed.Load() {
+		t.Error("the old session's process was left running")
+	}
+}
+
+func TestSilentRunIsStopped(t *testing.T) {
+	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{RunIdleTimeout: 30 * time.Millisecond})
+	defer f.stop()
+
+	f.chat.in <- direct("m1", "long")
+	v, _ := f.chat.reply(t, 1)
+	if v.State != chat.Failed || v.Text() != "working" || v.Note != "Stopped: no output for 30ms." {
+		t.Errorf("reply = %+v", v)
+	}
+	f.chat.in <- direct("m2", "hello")
+	if v, _ := f.chat.reply(t, 2); v.Text() != "hi" {
+		t.Errorf("reply after the stop = %+v", v)
+	}
+}
+
+func TestLongRunIsStopped(t *testing.T) {
+	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{RunTimeout: 30 * time.Millisecond})
+	defer f.stop()
+
+	f.chat.in <- direct("m1", "long")
+	if v, _ := f.chat.reply(t, 1); v.State != chat.Failed || v.Note != "Stopped: the run took longer than 30ms." {
+		t.Errorf("reply = %+v", v)
+	}
+}
+
+func TestDrain(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "db")
+	f := start(t, db)
+	f.chat.in <- chat.Message{ID: "a1", ChatID: "a", Direct: true, Text: "long"}
+	f.chat.await(t, 1, func(v chat.View) bool { return v.Text() == "working" })
+
+	f.m.Drain()
+	f.chat.in <- chat.Message{ID: "b1", ChatID: "b", Direct: true, Text: "hello"} // kept for later
+	select {
+	case <-f.done:
+		t.Fatal("the bridge stopped while a turn was running")
+	case <-time.After(50 * time.Millisecond):
+	}
+	f.agent.session(0).finish()
+	select {
+	case <-f.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the bridge did not stop once the turn finished")
+	}
+	if v, _ := f.chat.reply(t, 1); v.Text() != "working, finished" {
+		t.Errorf("the draining turn's reply = %+v", v)
+	}
+	if n := len(f.agent.started()); n != 1 {
+		t.Errorf("agent started %d times; the message that arrived during the drain was run", n)
+	}
+	f.stop()
+
+	// The next run answers the message that arrived during the drain.
+	f = start(t, db)
+	defer f.stop()
+	if v, to := f.chat.reply(t, 1); v.Text() != "hi" || to != "b1" {
+		t.Errorf("reply after restart = %+v to %s", v, to)
+	}
+}
+
+func TestRestartMidRun(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "db")
+	f := start(t, db)
+	f.chat.in <- direct("m1", "long")
+	f.chat.await(t, 1, func(v chat.View) bool { return v.Text() == "working" })
+	f.stop()
+
+	f = start(t, db)
+	defer f.stop()
+	if v, to := f.chat.reply(t, 1); to != "m1" || !strings.Contains(v.Text(), "restarted while this was running") {
+		t.Errorf("reply after restart = %+v to %s", v, to)
+	}
+	if n := len(f.agent.started()); n != 0 {
+		t.Errorf("the cut-off message was run again")
+	}
+}
+
+func TestShort(t *testing.T) {
+	for d, want := range map[time.Duration]string{30 * time.Minute: "30m", 2 * time.Hour: "2h", 90 * time.Second: "1m30s", 30 * time.Millisecond: "30ms"} {
+		if got := short(d); got != want {
+			t.Errorf("short(%v) = %q, want %q", d, got, want)
+		}
+	}
+}
+
+// token returns the token the i-th agent process was started with.
+func (f *fixture) token(t *testing.T, i int) string {
+	t.Helper()
+	token := f.agent.started()[i].ToolsToken
+	if token == "" {
+		t.Fatal("the agent was started without a token")
+	}
+	return token
+}
+
+func TestAgentSetsAJobAndItRuns(t *testing.T) {
+	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{ToolsURL: "http://tools", Location: time.UTC})
+	defer f.stop()
+
+	f.chat.in <- direct("m1", "/jobs")
+	if v, _ := f.chat.reply(t, 1); v.Text() != "No jobs." {
+		t.Errorf("/jobs = %q", v.Text())
+	}
+	f.chat.in <- direct("m2", "hello")
+	f.chat.reply(t, 2)
+	token := f.token(t, 0)
+
+	if _, err := f.m.AddJob("not-a-token", "in 1h", "look", false); err == nil {
+		t.Error("a job was added without a running agent's token")
+	}
+	if _, err := f.m.AddJob(token, "whenever", "look", false); err == nil {
+		t.Error("a job was added with an unreadable schedule")
+	}
+	out, err := f.m.AddJob(token, "in 1h", "look at the build", false)
+	if err != nil || !strings.HasPrefix(out, "Added #1 · once · next ") || !strings.HasSuffix(out, " · look at the build") {
+		t.Errorf("add = %q, %v", out, err)
+	}
+	f.chat.in <- direct("m3", "/jobs")
+	if v, _ := f.chat.reply(t, 3); !strings.HasPrefix(v.Text(), "#1 · once · next ") {
+		t.Errorf("/jobs = %q", v.Text())
+	}
+	f.chat.in <- direct("m4", "/jobs cancel 1")
+	if v, _ := f.chat.reply(t, 4); v.Text() != "Cancelled job #1." {
+		t.Errorf("/jobs cancel = %q", v.Text())
+	}
+	f.chat.in <- direct("m5", "/jobs cancel 1")
+	if v, _ := f.chat.reply(t, 5); v.Text() != "This conversation has no job #1." {
+		t.Errorf("second cancel = %q", v.Text())
+	}
+
+	// A job that is due runs in the conversation, and its answer goes under
+	// the message the agent was working on when it set the job.
+	if _, err := f.m.AddJob(token, "in 0s", "say it is time", false); err != nil {
+		t.Fatal(err)
+	}
+	if v, to := f.chat.reply(t, 6); v.Text() != "hi" || to != "m2" {
+		t.Errorf("job run's reply = %+v to %s", v, to)
+	}
+	sent := f.agent.session(0).sent()
+	if last := sent[len(sent)-1]; !strings.HasPrefix(last, "[Job #2,") || !strings.HasSuffix(last, "say it is time") {
+		t.Errorf("the agent was told %q", last)
+	}
+	if out, _ := f.m.ListJobs(token); out != "No jobs." {
+		t.Errorf("after a one-off job ran, jobs = %q", out)
+	}
+	if n := len(f.agent.started()); n != 1 {
+		t.Errorf("agent started %d times; the job should have run in the warm session", n)
+	}
+}
+
+func TestRepeatingFreshJob(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "db")
+	st, err := store.Open(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	origin, _ := json.Marshal(direct("m1", "set it"))
+	past := time.Now().Add(-time.Hour)
+	id, err := st.AddJob(store.Job{Scope: "chat", Origin: origin, Schedule: "every 1h", Prompt: "check", Fresh: true, Next: past})
+	paused, _ := st.AddJob(store.Job{Scope: "chat", Origin: origin, Schedule: "every 1h", Prompt: "never"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+
+	// It came due while the bridge was down, so it runs at the start.
+	f := start(t, db)
+	defer f.stop()
+	if v, to := f.chat.reply(t, 1); v.Text() != "hi" || to != "m1" {
+		t.Errorf("first run's reply = %+v to %s", v, to)
+	}
+	jobs, _ := f.store.Jobs("chat")
+	if len(jobs) != 2 || jobs[0].Next.Before(time.Now().Add(59*time.Minute)) {
+		t.Fatalf("after a run, jobs = %+v; want the first due in an hour", jobs)
+	}
+
+	// Due again: a second run, in a new session of its own.
+	f.store.SetJobNext("chat", id, past.Add(time.Minute))
+	f.m.nudge()
+	f.chat.reply(t, 2)
+	starts := f.agent.started()
+	if len(starts) != 2 || starts[1].Resume != "" {
+		t.Errorf("starts = %+v, want two with nothing resumed", starts)
+	}
+	if !f.agent.session(0).closed.Load() {
+		t.Error("the first run's process was kept for the second")
+	}
+	for _, s := range []*fakeSession{f.agent.session(0), f.agent.session(1)} {
+		if sent := s.sent(); len(sent) != 1 || !strings.HasSuffix(sent[0], "check") {
+			t.Errorf("a run was sent %q", sent)
+		}
+	}
+
+	// Pausing and resuming.
+	if out, err := f.m.changeJob("chat", "resume", paused); err != nil || out != fmt.Sprintf("Resumed job #%d.", paused) {
+		t.Errorf("resume = %q, %v", out, err)
+	}
+	if out, err := f.m.changeJob("chat", "pause", id); err != nil || out != fmt.Sprintf("Paused job #%d.", id) {
+		t.Errorf("pause = %q, %v", out, err)
+	}
+	jobs, _ = f.store.Jobs("chat")
+	if !jobs[0].Next.IsZero() || jobs[1].Next.Before(time.Now().Add(59*time.Minute)) {
+		t.Errorf("after pause and resume, jobs = %+v", jobs)
+	}
+	if _, err := f.m.changeJob("elsewhere", "cancel", id); err == nil {
+		t.Error("another conversation cancelled the job")
+	}
+}
+
+func TestWhichMessagesAreAnswered(t *testing.T) {
+	m := NewManager(nil, nil, nil, Config{Settings: map[string]string{"respond": "mention", "bots": "ignore"}, Chats: map[string]Chat{
+		"open":   {Settings: map[string]string{"respond": "always"}},
+		"closed": {Settings: map[string]string{"respond": "never"}},
+		"bots":   {Settings: map[string]string{"bots": "mention"}},
+	}}, nil)
+	for name, c := range map[string]struct {
+		msg  chat.Message
+		want bool
+	}{
+		"direct":                         {chat.Message{ChatID: "dm", Direct: true}, true},
+		"group, mentioned":               {chat.Message{ChatID: "g", Mentioned: true}, true},
+		"group, not mentioned":           {chat.Message{ChatID: "g"}, false},
+		"open group, not mentioned":      {chat.Message{ChatID: "open"}, true},
+		"closed group, mentioned":        {chat.Message{ChatID: "closed", Mentioned: true}, false},
+		"bot, mentioning":                {chat.Message{ChatID: "g", FromBot: true, Mentioned: true}, false},
+		"bot, mentioning, where allowed": {chat.Message{ChatID: "bots", FromBot: true, Mentioned: true}, true},
+		"bot, not mentioning, allowed":   {chat.Message{ChatID: "bots", FromBot: true}, false},
+		"bot in an open group":           {chat.Message{ChatID: "open", FromBot: true}, false},
+		"bot in a direct chat":           {chat.Message{ChatID: "dm", Direct: true, FromBot: true}, false},
+	} {
+		if got := m.wanted(c.msg); got != c.want {
+			t.Errorf("%s: answered = %v, want %v", name, got, c.want)
+		}
+	}
+}
+
+func TestWakeAndSend(t *testing.T) {
+	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{ToolsURL: "http://tools",
+		Chats: map[string]Chat{"oc_ops": {Name: "ops"}}, SendTo: []string{"oc_ops"}})
+	defer f.stop()
+
+	// A prompt from outside is run in the chat and answered there as a new message.
+	if err := f.m.Wake("hook-1", "oc_ops", "hook-alerts", "An alert:\n\n/status", true); err != nil {
+		t.Fatal(err)
+	}
+	if v, to := f.chat.reply(t, 1); v.Text() != "hi" || to != "chat:oc_ops" {
+		t.Errorf("reply = %+v to %s", v, to)
+	}
+	if sent := f.agent.session(0).sent(); len(sent) != 1 || sent[0] != "An alert:\n\n/status" {
+		t.Errorf("the agent was sent %q", sent)
+	}
+	f.m.Wake("hook-1", "oc_ops", "hook-alerts", "again", true)   // the same event, delivered twice
+	f.m.Wake("hook-2", "oc_ops", "hook-alerts", "/status", true) // never read as a command
+	f.chat.reply(t, 2)
+	if sent := f.agent.session(1).sent(); len(sent) != 1 || sent[0] != "/status" {
+		t.Errorf("the second run was sent %q", sent)
+	}
+
+	// The agent may post in its own chat and in the chats listed, by ID or name.
+	token := f.token(t, 1)
+	ctx := f.ctx
+	for _, target := range []string{"oc_ops", "ops"} {
+		if out, err := f.m.Send(ctx, token, target, "deployed"); err != nil || out != "Sent." {
+			t.Errorf("send to %s = %q, %v", target, out, err)
+		}
+	}
+	if v, to := f.chat.reply(t, 4); v.Text() != "deployed" || to != "chat:oc_ops" {
+		t.Errorf("sent message = %+v to %s", v, to)
+	}
+	if _, err := f.m.Send(ctx, token, "oc_other", "hello"); err == nil {
+		t.Error("the agent posted in a chat that is not listed")
+	}
+	if _, err := f.m.Send(ctx, "not-a-token", "ops", "hello"); err == nil {
+		t.Error("a message was posted without a running agent's token")
+	}
+	if _, err := f.m.Send(ctx, token, "ops", " "); err == nil {
+		t.Error("an empty message was posted")
+	}
+}
+
+func TestConfigJobWithGate(t *testing.T) {
+	// Schedules cannot be shorter than a minute, so the checks are run directly.
+	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{Dir: t.TempDir()})
+	defer f.stop()
+	ctx := f.ctx
+	due := time.UnixMilli(1_800_000_000_000)
+
+	f.m.check(ctx, Job{Name: "quiet", Chat: "oc_ops", Schedule: "every 5m", Prompt: "p", Gate: "echo fine"}, due)
+	f.m.check(ctx, Job{Name: "ci", Chat: "oc_ops", Schedule: "every 5m", Prompt: "CI is red.", Gate: "echo build 12 failed; exit 3"}, due)
+	if v, to := f.chat.reply(t, 1); v.Text() != "hi" || to != "chat:oc_ops" {
+		t.Errorf("reply = %+v to %s", v, to)
+	}
+	sent := f.agent.session(0).sent()
+	if len(sent) != 1 || !strings.HasPrefix(sent[0], `[Job "ci", scheduled "every 5m", is due.]`) ||
+		!strings.Contains(sent[0], "CI is red.") || !strings.Contains(sent[0], "exit status 3") || !strings.HasSuffix(sent[0], "build 12 failed") {
+		t.Errorf("the agent was sent %q; want one run, for the job whose gate failed", sent)
+	}
+
+	f.m.check(ctx, Job{Name: "daily", Chat: "oc_ops", Schedule: "cron 0 9 * * *", Prompt: "Write the report.", Fresh: true}, due)
+	f.chat.reply(t, 2)
+	if starts := f.agent.started(); len(starts) != 2 {
+		t.Errorf("agent started %d times; a fresh job runs apart from the chat's session", len(starts))
+	}
+}
+
+func TestRights(t *testing.T) {
+	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{Talk: []string{"talker"}, Operate: []string{"operator"}})
+	defer f.stop()
+	from := func(id, sender, text string) chat.Message {
+		m := direct(id, text)
+		m.SenderID = sender
+		return m
+	}
+
+	f.chat.in <- from("m1", "stranger", "hello")
+	if v, _ := f.chat.reply(t, 1); v.Text() != "This bot is not set up to answer you." {
+		t.Errorf("a stranger was told %q", v.Text())
+	}
+	if n := len(f.agent.started()); n != 0 {
+		t.Errorf("an agent was started for a stranger")
+	}
+	f.chat.in <- from("m2", "talker", "hello")
+	if v, _ := f.chat.reply(t, 2); v.Text() != "hi" {
+		t.Errorf("a talker was told %q", v.Text())
+	}
+	f.chat.in <- from("m3", "talker", "/new")
+	if v, _ := f.chat.reply(t, 3); v.Text() != "You may not use /new here." {
+		t.Errorf("a talker's /new got %q", v.Text())
+	}
+	f.chat.in <- from("m4", "talker", "/jobs")
+	if v, _ := f.chat.reply(t, 4); v.Text() != "You may not use /jobs here." {
+		t.Errorf("a talker's /jobs got %q", v.Text())
+	}
+	f.chat.in <- from("m5", "talker", "/status")
+	if v, _ := f.chat.reply(t, 5); !strings.HasPrefix(v.Text(), "State: ") {
+		t.Errorf("a talker's /status got %q", v.Text())
+	}
+	f.chat.in <- from("m6", "operator", "/new")
+	if v, _ := f.chat.reply(t, 6); v.Text() != "Started a new session." {
+		t.Errorf("an operator's /new got %q", v.Text())
+	}
+	f.chat.in <- from("m7", "operator", "hello")
+	if v, _ := f.chat.reply(t, 7); v.Text() != "hi" {
+		t.Errorf("an operator was told %q", v.Text())
+	}
+}
+
+func TestSendersWithPrivatePathsAreKeptApart(t *testing.T) {
+	dir := t.TempDir()
+	private, path := filepath.Join(dir, "private"), filepath.Join(dir, "login")
+	f := startWith(t, filepath.Join(dir, "db"), Config{Private: []string{path}, PrivateDir: private})
+	defer f.stop()
+	group := func(id, sender string) chat.Message {
+		return chat.Message{ID: id, ChatID: "group", SenderID: sender, Mentioned: true, Text: "hello"}
+	}
+
+	f.chat.in <- group("m1", "ou_1")
+	f.chat.reply(t, 1)
+	f.chat.in <- group("m2", "ou_2")
+	f.chat.reply(t, 2)
+	f.chat.in <- group("m3", "ou_1")
+	f.chat.reply(t, 3)
+	starts := f.agent.started()
+	if len(starts) != 2 {
+		t.Fatalf("%d agent processes for two senders, want one each", len(starts))
+	}
+	for i, user := range []string{"ou_1", "ou_2"} {
+		wrap := starts[i].Wrap
+		if len(wrap) == 0 || wrap[0] != "bwrap" || !slices.Contains(wrap, path) {
+			t.Fatalf("sender %s: agent wrapped in %q", user, wrap)
+		}
+		if own := wrap[slices.Index(wrap, path)-1]; filepath.Dir(own) != filepath.Join(private, user) {
+			t.Errorf("sender %s is shown %s at the private path", user, own)
+		}
+	}
+
+	// A run nobody sent is the bot's own, and sees the real paths.
+	if err := f.m.Wake("w1", "group", "hook", "hello", false); err != nil {
+		t.Fatal(err)
+	}
+	f.chat.reply(t, 4)
+	if starts := f.agent.started(); len(starts) != 3 || len(starts[2].Wrap) != 0 {
+		t.Errorf("the webhook's run: %d starts, wrapped in %q", len(starts), starts[len(starts)-1].Wrap)
+	}
+}
+
+func TestSetChangesWhatARunShows(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "db")
+	general := map[string]string{"steps": "open", "reasoning": "off", "respond": "mention", "bots": "ignore"}
+	f := startWith(t, db, Config{Settings: general})
+	say := func(id, thread, text string) chat.View {
+		f.chat.in <- chat.Message{ID: id, ChatID: "chat", ThreadID: thread, Direct: true, Text: text}
+		n, _ := strconv.Atoi(id)
+		v, _ := f.chat.reply(t, n)
+		return v
+	}
+
+	if v := say("1", "", "hello"); len(of(v, chat.Tool)) != 1 || len(of(v, chat.Thought)) != 0 || v.Text() != "hi" || v.Settings["steps"] != "open" {
+		t.Errorf("steps: %+v", v)
+	}
+	if v := say("2", "", "/set steps off"); v.Text() != "steps is now off in this chat." {
+		t.Errorf("set: %q", v.Text())
+	}
+	if v := say("3", "", "hello"); len(v.Items) != 1 || v.Text() != "hi" {
+		t.Errorf("no steps: %+v", v)
+	}
+	// A thread follows its chat until it is given a value of its own.
+	if v := say("4", "t", "hello"); len(of(v, chat.Tool)) != 0 {
+		t.Errorf("a thread of a chat without steps: %+v", v)
+	}
+	if v := say("5", "t", "/set reasoning collapsed"); v.Text() != "reasoning is now collapsed in this thread." {
+		t.Errorf("set in a thread: %q", v.Text())
+	}
+	if v := say("6", "t", "hello"); len(v.Items) != 2 || v.Items[0] != (chat.Item{Kind: chat.Thought, Text: "let me look"}) || v.Settings["reasoning"] != "collapsed" {
+		t.Errorf("reasoning: %+v", v)
+	}
+	if v := say("7", "", "/set"); v.Text() != "bots: ignore\nfooter: \nreasoning: off\nrespond: mention\nsteps: off\nstreaming: \nstyle:" {
+		t.Errorf("list: %q", v.Text())
+	}
+	if v := say("8", "", "/set steps loud"); !strings.HasPrefix(v.Text(), "Usage: /set") {
+		t.Errorf("a bad value: %q", v.Text())
+	}
+	f.stop()
+
+	// What was set outlives a restart, and "default" undoes it.
+	f = startWith(t, db, Config{Settings: general})
+	defer f.stop()
+	say = func(id, thread, text string) chat.View {
+		f.chat.in <- chat.Message{ID: id, ChatID: "chat", ThreadID: thread, Direct: true, Text: text}
+		n, _ := strconv.Atoi(id)
+		v, _ := f.chat.reply(t, n-8)
+		return v
+	}
+	if v := say("9", "", "hello"); len(of(v, chat.Tool)) != 0 {
+		t.Errorf("after a restart: %+v", v)
+	}
+	if v := say("10", "", "/set steps default"); v.Text() != "steps is now open in this chat." {
+		t.Errorf("back to the default: %q", v.Text())
+	}
+	if v := say("11", "", "hello"); len(of(v, chat.Tool)) != 1 {
+		t.Errorf("after default: %+v", v)
+	}
+}
+
+// of returns a reply's items of one kind.
+func of(v chat.View, kind chat.Kind) []chat.Item {
+	var items []chat.Item
+	for _, item := range v.Items {
+		if item.Kind == kind {
+			items = append(items, item)
+		}
+	}
+	return items
+}
+
+func TestReload(t *testing.T) {
+	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{Talk: []string{"nobody"}})
+	defer f.stop()
+	f.chat.in <- direct("m1", "hello")
+	if v, _ := f.chat.reply(t, 1); v.Text() != "This bot is not set up to answer you." {
+		t.Errorf("before: %q", v.Text())
+	}
+	f.m.Reload(Config{Jobs: []Job{{Name: "tick", Chat: "chat", Schedule: "every 1m", Prompt: "hello"}}})
+	f.chat.in <- direct("m2", "hello")
+	if v, _ := f.chat.reply(t, 2); v.Text() != "hi" {
+		t.Errorf("after: %q", v.Text())
+	}
+	f.chat.in <- direct("m3", "/jobs")
+	if v, _ := f.chat.reply(t, 3); !strings.Contains(v.Text(), "tick") {
+		t.Errorf("the reloaded job is not listed: %q", v.Text())
+	}
+}
+
+func TestHooks(t *testing.T) {
+	dir := t.TempDir()
+	out := filepath.Join(dir, "events")
+	hook := "cat >> " + out
+	f := startWith(t, filepath.Join(dir, "db"), Config{Dir: dir, Hooks: map[string]string{"message": hook, "run_end": hook}})
+	m := direct("m1", "hello")
+	m.SenderID = "ou_1"
+	f.chat.in <- m
+	f.chat.reply(t, 1)
+	defer f.stop()
+	var b []byte
+	eventually(t, "both hooks ran", func() bool {
+		b, _ = os.ReadFile(out)
+		return strings.Count(string(b), "\n") == 2
+	})
+	var events []map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		var ev map[string]any
+		if err := json.Unmarshal([]byte(line), &ev); err != nil {
+			t.Fatalf("hook input %q: %v", line, err)
+		}
+		events = append(events, ev)
+	}
+	slices.SortFunc(events, func(a, b map[string]any) int { return strings.Compare(a["event"].(string), b["event"].(string)) })
+	if len(events) != 2 || events[0]["event"] != "message" || events[0]["text"] != "hello" || events[0]["sender"] != "ou_1" ||
+		events[1]["event"] != "run_end" || events[1]["state"] != "done" || events[1]["id"] != "m1" {
+		t.Errorf("events = %v", events)
+	}
+}
+
+func TestQuietConversationIsForgotten(t *testing.T) {
+	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{Idle: 30 * time.Millisecond})
+	defer f.stop()
+	conversations := func() int {
+		f.m.mu.Lock()
+		defer f.m.mu.Unlock()
+		return len(f.m.actors)
+	}
+
+	f.chat.in <- direct("m1", "hello")
+	f.chat.reply(t, 1)
+	eventually(t, "the conversation is let go once its process is closed", func() bool { return conversations() == 0 })
+
+	f.chat.in <- direct("m2", "hello")
+	if v, _ := f.chat.reply(t, 2); v.Text() != "hi" {
+		t.Errorf("reply after being forgotten = %+v", v)
+	}
+}
+
+func TestFullConversationTurnsRequestsAway(t *testing.T) {
+	f := start(t, filepath.Join(t.TempDir(), "db"))
+	defer f.stop()
+	// A conversation that takes nothing in.
+	f.m.mu.Lock()
+	f.m.actors["chat"] = &actor{m: f.m, scope: "chat", inbox: make(chan request)}
+	f.m.mu.Unlock()
+
+	done := make(chan struct{})
+	go func() { f.chat.in <- direct("m1", "hello"); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a full conversation held up the messages behind it")
+	}
+	if v, to := f.chat.reply(t, 1); !strings.HasPrefix(v.Text(), "Too many messages") || to != "m1" {
+		t.Errorf("reply = %+v to %s", v, to)
+	}
+}
+
+func TestFreshRequestWaitsForTheRunToEnd(t *testing.T) {
+	f := start(t, filepath.Join(t.TempDir(), "db"))
+	defer f.stop()
+
+	f.m.Wake("e1", "oc_ops", "alerts", "long", true)
+	eventually(t, "the first event's run starts", func() bool { return len(f.agent.started()) == 1 && len(f.agent.session(0).sent()) == 1 })
+	f.m.Wake("e2", "oc_ops", "alerts", "hello", true)
+	f.m.Wake("e2", "oc_ops", "alerts", "hello", true) // delivered twice
+	f.agent.session(0).finish()
+	if v, _ := f.chat.reply(t, 2); v.Text() != "hi" {
+		t.Errorf("the second event's reply = %+v", v)
+	}
+	if sent := f.agent.session(0).sent(); len(sent) != 1 {
+		t.Errorf("the first run was also sent %q; a fresh request is not added to a run", sent[1:])
+	}
+	starts := f.agent.started()
+	if len(starts) != 2 || starts[1].Resume != "" {
+		t.Errorf("starts = %+v; want the second event run in a new session", starts)
+	}
+	if sent := f.agent.session(1).sent(); len(sent) != 1 {
+		t.Errorf("the second run was sent %q; an event delivered twice runs once", sent)
+	}
+}
+
+func TestAnswerIsPostedAgainWhenItsCardIsGone(t *testing.T) {
+	f := start(t, filepath.Join(t.TempDir(), "db"))
+	defer f.stop()
+
+	f.chat.in <- direct("m1", "long")
+	f.chat.await(t, 1, func(v chat.View) bool { return v.Text() == "working" })
+	f.chat.refuseUpdates.Store(true)
+	f.agent.session(0).finish()
+	if v, to := f.chat.reply(t, 2); v.Text() != "working, finished" || to != "m1" {
+		t.Errorf("the answer = %+v to %s", v, to)
+	}
+}
+
+func TestAgentIsToldWhatAMessageRefersTo(t *testing.T) {
+	f := start(t, filepath.Join(t.TempDir(), "db"))
+	defer f.stop()
+	f.chat.detail = chat.Detail{Sender: "Ana", Chat: "Platform", Files: []string{"/media/m1/a.png"},
+		ReplyTo: &chat.Quote{Sender: "Sam", Text: "the build\nis red", Files: []string{"/media/m0/log.txt"}}}
+
+	ask := chat.Message{ID: "m1", ChatID: "chat", SenderID: "ou_ana", Mentioned: true, Text: "why?", ReplyTo: "m0",
+		Files: []chat.File{{Key: "k", Kind: "image"}}}
+	f.chat.in <- ask
+	f.chat.reply(t, 1)
+	want := "[From: Ana (ou_ana)]\n[Chat: Platform]\n[In reply to this message from Sam:]\n> the build\n> is red\n" +
+		"> [Attached: /media/m0/log.txt]\n[Attached: /media/m1/a.png]\n\nwhy?"
+	if sent := f.agent.session(0).sent(); len(sent) != 1 || sent[0] != want {
+		t.Errorf("the agent was sent\n%q\nwant\n%q", sent, want)
+	}
+
+	// A message the agent has read is not fetched or shown again, and a
+	// command for the agent goes to it bare.
+	ask.ID, ask.Files = "m2", nil
+	f.chat.in <- ask
+	f.chat.reply(t, 2)
+	ask.ID, ask.Text = "m3", "/compact"
+	f.chat.in <- ask
+	f.chat.reply(t, 3)
+	sent := f.agent.session(0).sent()
+	if len(sent) != 3 || sent[1] != "[From: Ana (ou_ana)]\n[Chat: Platform]\n[Attached: /media/m1/a.png]\n\nwhy?" || sent[2] != "/compact" {
+		t.Errorf("then the agent was sent %q", sent[1:])
+	}
+	f.chat.mu.Lock()
+	defer f.chat.mu.Unlock()
+	if len(f.chat.detailed) != 2 || f.chat.detailed[1].ReplyTo != "" {
+		t.Errorf("detail was asked about %+v", f.chat.detailed)
+	}
+}
+
+func TestStopControl(t *testing.T) {
+	f := start(t, filepath.Join(t.TempDir(), "db"))
+	defer f.stop()
+
+	f.chat.in <- direct("m1", "long")
+	v, _ := f.chat.await(t, 1, func(v chat.View) bool { return v.Text() == "working" })
+	if v.Stop == "" {
+		t.Fatal("a running reply has no stop control")
+	}
+	f.chat.in <- chat.Message{ID: "card1", ChatID: "chat", SenderID: "ou_ana", Stop: v.Stop}
+	if v, _ := f.chat.reply(t, 1); v.State != chat.Stopped || v.Text() != "working" {
+		t.Errorf("after the stop control was pressed, the reply = %+v", v)
+	}
+}
+
+func TestRunNobodyAskedForPostsOnceOrNotAtAll(t *testing.T) {
+	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{ToolsURL: "http://tools", Location: time.UTC})
+	defer f.stop()
+
+	f.m.Wake("e1", "oc_ops", "", "hello", false)
+	f.chat.reply(t, 1)
+	f.chat.mu.Lock()
+	first := f.chat.first["card1"]
+	f.chat.mu.Unlock()
+	if first.State != chat.Done || first.Text() != "hi" {
+		t.Errorf("the reply was first posted as %+v; want only the finished answer", first)
+	}
+
+	// The agent may have such a run post nothing.
+	f.m.Wake("e2", "oc_ops", "", "long", false)
+	eventually(t, "the second run starts", func() bool { return len(f.agent.session(0).sent()) == 2 })
+	if out, err := f.m.Quiet(f.token(t, 0)); err != nil || out == "" {
+		t.Fatalf("quiet = %q, %v", out, err)
+	}
+	f.agent.session(0).finish()
+	// A person's message is always answered.
+	f.chat.in <- chat.Message{ID: "m1", ChatID: "oc_ops", Direct: true, Text: "long"}
+	f.chat.await(t, 2, func(v chat.View) bool { return v.Text() == "working" })
+	if _, to := f.chat.await(t, 2, func(chat.View) bool { return true }); to != "m1" {
+		t.Errorf("the second card answers %s; the quiet run posted after all", to)
+	}
+	if _, err := f.m.Quiet(f.token(t, 0)); err == nil {
+		t.Error("a run someone is waiting on was allowed to stay quiet")
+	}
+	if out, err := f.m.History(f.ctx, f.token(t, 0), 500); err != nil || out != "2026-01-02 15:04 Ana: 50 asked of oc_ops\n" {
+		t.Errorf("history = %q, %v", out, err)
+	}
+	f.agent.session(0).finish()
+}
+
+func TestOldAttachmentsAreRemoved(t *testing.T) {
+	dir := t.TempDir()
+	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{MediaDir: dir})
+	defer f.stop()
+	for _, name := range []string{"old", "new"} {
+		os.Mkdir(filepath.Join(dir, name), 0o700)
+	}
+	long := time.Now().Add(-8 * 24 * time.Hour)
+	os.Chtimes(filepath.Join(dir, "old"), long, long)
+
+	f.m.prune(time.Now())
+	left, _ := os.ReadDir(dir)
+	if len(left) != 1 || left[0].Name() != "new" {
+		t.Errorf("left after pruning: %v", left)
+	}
+}

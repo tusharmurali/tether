@@ -1,0 +1,69 @@
+package session
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/tusharmurali/tether/internal/chat"
+)
+
+// inContext returns a chat message's text as the agent is to read it: after
+// who sent it and where, the message it replies to, and where its
+// attachments were saved. A command for the agent is passed as it is.
+func (a *actor) inContext(ctx context.Context, msg chat.Message, text string) string {
+	if strings.HasPrefix(text, "/") {
+		return text
+	}
+	if a.quoted[msg.ReplyTo] {
+		msg.ReplyTo = "" // the agent has read it already
+	}
+	limited, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	d := a.m.chat.Detail(limited, msg, a.m.cfg().MediaDir)
+	if msg.ReplyTo != "" {
+		if a.quoted == nil {
+			a.quoted = map[string]bool{}
+		}
+		a.quoted[msg.ReplyTo] = true
+	}
+	return compose(text, msg, d)
+}
+
+// compose puts what is known about a message in bracketed lines above it.
+func compose(text string, msg chat.Message, d chat.Detail) string {
+	var b strings.Builder
+	quote := func(q chat.Quote) {
+		for line := range strings.Lines(q.Text) {
+			b.WriteString("> " + strings.TrimRight(line, "\n") + "\n")
+		}
+		if len(q.Files) > 0 {
+			fmt.Fprintf(&b, "> [Attached: %s]\n", strings.Join(q.Files, ", "))
+		}
+	}
+	if msg.SenderID != "" {
+		fmt.Fprintf(&b, "[From: %s]\n", strings.TrimSpace(d.Sender+" ("+msg.SenderID+")"))
+	}
+	if d.Chat != "" {
+		fmt.Fprintf(&b, "[Chat: %s]\n", d.Chat)
+	}
+	if q := d.ReplyTo; q != nil {
+		fmt.Fprintf(&b, "[In reply to this message from %s:]\n", q.Sender)
+		quote(*q)
+	}
+	if len(d.Forwarded) > 0 {
+		b.WriteString("[Forwarded messages:]\n")
+		for _, q := range d.Forwarded {
+			q.Text = q.Sender + ": " + q.Text
+			quote(q)
+		}
+	}
+	if len(d.Files) > 0 {
+		fmt.Fprintf(&b, "[Attached: %s]\n", strings.Join(d.Files, ", "))
+	}
+	if b.Len() == 0 {
+		return text
+	}
+	return b.String() + "\n" + text
+}

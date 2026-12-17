@@ -1,0 +1,24 @@
+# Runs the bridge as the user named after the @: for a user called bot,
+#   systemctl enable --now tether@bot
+# The config file is that user's ~/.config/tether/config.toml.
+[Unit]
+Description=tether chat bridge for %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=%i
+ExecStart=/usr/local/bin/tether run
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=5
+# With a memory limit, an agent that outgrows it is killed and the bridge and
+# the other agents carry on. The limit is shared by all of them; set one with
+#   systemctl edit tether@bot     then     [Service]  MemoryMax=8G
+OOMPolicy=continue
+# A stop lets running turns finish, for as long as run.drain (5m by default).
+KillMode=mixed
+TimeoutStopSec=330
+
+[Install]
+WantedBy=multi-user.target
