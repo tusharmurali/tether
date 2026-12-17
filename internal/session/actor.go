@@ -279,7 +279,7 @@ func (a *actor) event(ctx context.Context, ev agent.Event) {
 		t := a.begin(ctx)
 		for i := range t.view.Items {
 			if item := &t.view.Items[i]; item.Kind == chat.Tool && item.ID == ev.ToolID {
-				item.Done, item.Failed = true, ev.Err != ""
+				item.Done, item.Failed, item.Result = true, ev.Err != "", bounded(ev.Text)
 				a.show()
 			}
 		}

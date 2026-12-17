@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -36,9 +37,13 @@ func parts(t *testing.T, content string) (streaming bool, shown []string) {
 			Elements []struct {
 				Tag      string
 				Content  string
+				Text     struct{ Content string }
 				Expanded bool
 				Header   struct{ Title struct{ Content string } }
-				Elements []struct{ Content string }
+				Elements []struct {
+					Content string
+					Text    struct{ Content string }
+				}
 			}
 		}
 	}
@@ -48,9 +53,9 @@ func parts(t *testing.T, content string) (streaming bool, shown []string) {
 	for _, e := range c.Body.Elements {
 		switch e.Tag {
 		case "collapsible_panel":
-			shown = append(shown, fmt.Sprintf("panel %s (open %v): %s", e.Header.Title.Content, e.Expanded, e.Elements[0].Content))
+			shown = append(shown, fmt.Sprintf("panel %s (open %v): %s", e.Header.Title.Content, e.Expanded, e.Elements[0].Content+e.Elements[0].Text.Content))
 		default:
-			shown = append(shown, e.Tag+": "+e.Content)
+			shown = append(shown, e.Tag+": "+e.Content+e.Text.Content)
 		}
 	}
 	return c.Config.Streaming, shown
@@ -71,12 +76,12 @@ func TestCard(t *testing.T) {
 		streaming bool
 		want      []string
 	}{
-		"nothing yet":                {chat.View{Stop: "chat", Settings: on}, true, []string{"markdown: Thinking…"}},
-		"nothing yet, not streaming": {chat.View{Stop: "chat"}, false, []string{"markdown: Thinking…", "button: "}},
+		"nothing yet":                {chat.View{Stop: "chat", Settings: on}, true, []string{"markdown: Thinking…", "button: Stop"}},
+		"nothing yet, not streaming": {chat.View{Stop: "chat"}, false, []string{"markdown: Thinking…", "button: Stop"}},
 		"under way": {chat.View{Stop: "chat", Settings: on, Items: items}, true, []string{
 			"panel Reasoning (open false): They want a list.",
 			"panel 3 steps (open true): ✓ Bash {\"command\":\"ls\"}\n✗ Read {\"file_path\":\"" + strings.Repeat("a", 66) + "…\n• Grep {}",
-			"markdown: Looking.\n\nTwo files.",
+			"markdown: Looking.\n\nTwo files.", "button: Stop",
 		}},
 		"finished": {chat.View{State: chat.Done, Stop: "chat", Settings: on, Items: items[1:3], Took: 83400 * time.Millisecond,
 			Usage: chat.Usage{InputTokens: 45200, OutputTokens: 310}}, false, []string{
@@ -88,7 +93,7 @@ func TestCard(t *testing.T) {
 		"finished with no words": {chat.View{State: chat.Done}, false, []string{"markdown: Done."}},
 		"stopped":                {chat.View{State: chat.Stopped, Items: items[1:2]}, false, []string{"markdown: Looking.\n\nStopped."}},
 		"stopped before a word":  {chat.View{State: chat.Stopped}, false, []string{"markdown: Stopped."}},
-		"failed":                 {chat.View{State: chat.Failed, Items: items[1:2], Note: "The run failed: x"}, false, []string{"markdown: Looking.\n\nThe run failed: x"}},
+		"failed":                 {chat.View{State: chat.Failed, Items: items[1:2], Note: "The run failed: x"}, false, []string{"markdown: Looking.", "div: The run failed: x"}},
 		"not streaming":          {chat.View{Settings: map[string]string{"streaming": "off"}}, false, []string{"markdown: Thinking…"}},
 	} {
 		if streaming, got := elements(t, c.view); streaming != c.streaming || !reflect.DeepEqual(got, c.want) {
@@ -184,7 +189,7 @@ func TestReplyStreamsTheAnswer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	expect("the first view", "POST /im/v1/messages/om_q/reply")
+	expect("the first view", "POST /cardkit/v1/cards", "POST /im/v1/messages/om_q/reply")
 	update := func(v chat.View) {
 		t.Helper()
 		if err := r.Update(ctx, v); err != nil {
@@ -192,7 +197,7 @@ func TestReplyStreamsTheAnswer(t *testing.T) {
 		}
 	}
 	update(view(chat.Running, chat.Item{Text: "One"}))
-	if body := expect("more of the answer", "POST /cardkit/v1/cards/id_convert", written); body["content"] != "One" || body["sequence"] != 1.0 {
+	if body := expect("more of the answer", written); body["content"] != "One" || body["sequence"] != 1.0 {
 		t.Errorf("written: %v", body)
 	}
 	update(view(chat.Running, chat.Item{Text: "One"}))
@@ -204,14 +209,14 @@ func TestReplyStreamsTheAnswer(t *testing.T) {
 	if body := expect("the answer after a step", written); body["content"] != "One\n\nTwo" || body["sequence"] != 3.0 {
 		t.Errorf("written: %v", body)
 	}
-	// Once Lark refuses to write the answer alone, the whole card is sent.
+	// When Lark refuses to write the answer alone, the whole card is sent.
 	f.refuse = func(call string, _ map[string]any) bool { return strings.HasSuffix(call, "/content") }
 	update(view(chat.Running, chat.Item{Text: "One"}, tool, chat.Item{Text: "Two, three"}))
 	expect("the answer when it cannot be written alone", written, whole)
 	update(view(chat.Running, chat.Item{Text: "One"}, tool, chat.Item{Text: "Two, three, four"}))
-	expect("the answer from then on", whole)
+	expect("the answer after that", written, whole)
 	update(view(chat.Done, chat.Item{Text: "One"}, tool, chat.Item{Text: "Two, three, four."}))
-	body := expect("the finished reply", whole)
+	body := expect("the finished reply", "PATCH /cardkit/v1/cards/card/settings", whole)
 	card, _ := body["card"].(map[string]any)
 	data, _ := card["data"].(string)
 	if streaming, got := parts(t, data); streaming || !reflect.DeepEqual(got, []string{"panel 1 step (open true): • Bash ", "markdown: One\n\nTwo, three, four."}) {
@@ -221,7 +226,7 @@ func TestReplyStreamsTheAnswer(t *testing.T) {
 	// Without streaming, each change sends the whole card.
 	r, _ = c.Reply(ctx, to, chat.View{})
 	r.Update(ctx, chat.View{Items: []chat.Item{{Text: "One"}}})
-	expect("not streaming", "POST /im/v1/messages/om_q/reply", "POST /cardkit/v1/cards/id_convert", whole)
+	expect("not streaming", "POST /cardkit/v1/cards", "POST /im/v1/messages/om_q/reply", whole)
 }
 
 func TestLongAnswerTakesSeveralCards(t *testing.T) {
@@ -230,7 +235,7 @@ func TestLongAnswerTakesSeveralCards(t *testing.T) {
 	if _, err := c.Send(context.Background(), "oc_1", chat.View{Items: []chat.Item{long}}); err != nil {
 		t.Fatal(err)
 	}
-	if calls, _ := f.taken(); len(calls) != 1 {
+	if calls, _ := f.taken(); len(calls) != 2 {
 		t.Errorf("an answer being written: %q", calls)
 	}
 	if _, err := c.Send(context.Background(), "oc_1", chat.View{State: chat.Done, Items: []chat.Item{long}}); err != nil {
@@ -252,7 +257,7 @@ func TestAgentStyle(t *testing.T) {
 	events := func() (kinds []string) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		var last float64
+		var last int64
 		for i, call := range f.calls {
 			if call != "PUT /im/v1/message_cot" {
 				kinds = append(kinds, call)
@@ -264,7 +269,7 @@ func TestAgentStyle(t *testing.T) {
 			}
 			for _, e := range sent {
 				e := e.(map[string]any)
-				if at := e["timestamp"].(float64); at <= last {
+				if at, _ := strconv.ParseInt(e["timestamp"].(string), 10, 64); at <= last {
 					t.Errorf("event times do not rise: %v then %v", last, at)
 				} else {
 					last = at
@@ -302,11 +307,11 @@ func TestAgentStyle(t *testing.T) {
 	done.Done = true
 	r.Update(ctx, view(chat.Running, thought, chat.Item{Text: "Looking."}, done, tool))
 	expect("a tool call returns", "TOOL_CALL_RESULT")
-	long := chat.Item{Text: strings.Repeat("é", maxEventBytes*30)}
+	long := chat.Item{Text: strings.Repeat("é", maxEventBytes*10)}
 	r.Update(ctx, view(chat.Done, thought, chat.Item{Text: "Looking."}, done, done, long))
 	got := events()
-	if n := len(got); n != 66 || got[0] != "TOOL_CALL_RESULT" || got[1] != "TEXT_MESSAGE_START" || got[62] != "TEXT_MESSAGE_END" ||
-		!reflect.DeepEqual(got[63:], []string{"RUN_FINISHED", "POST /im/v1/message_cot/complete/cot", "POST /im/v1/messages/om_q/reply"}) {
+	if n := len(got); n != 26 || got[0] != "TOOL_CALL_RESULT" || got[1] != "TEXT_MESSAGE_START" || got[22] != "TEXT_MESSAGE_END" ||
+		!reflect.DeepEqual(got[23:], []string{"RUN_FINISHED", "POST /im/v1/message_cot/complete/cot", "POST /im/v1/messages/om_q/reply"}) {
 		t.Errorf("the run ends: %d events, %q … %q", n, got[:2], got[max(0, n-5):])
 	}
 
@@ -317,7 +322,7 @@ func TestAgentStyle(t *testing.T) {
 	n := len(f.bodies)
 	last, _ := f.bodies[n-1]["content"].(string)
 	f.mu.Unlock()
-	if _, shown := parts(t, last); !reflect.DeepEqual(shown, []string{"markdown: Half\n\nThe run failed: x"}) {
+	if _, shown := parts(t, last); !reflect.DeepEqual(shown, []string{"markdown: Half", "div: The run failed: x"}) {
 		t.Errorf("the card after a failed run: %q", shown)
 	}
 	if got := events(); !reflect.DeepEqual(got[len(got)-4:], []string{"TEXT_MESSAGE_END", "RUN_ERROR", "POST /im/v1/message_cot/complete/cot", "POST /im/v1/messages/om_q/reply"}) {
@@ -333,5 +338,5 @@ func TestAgentStyle(t *testing.T) {
 	if _, ok := r.(*reply); err != nil || !ok {
 		t.Errorf("when Lark refuses: %T, %v", r, err)
 	}
-	expect("when Lark refuses", "POST /im/v1/message_cot", "POST /im/v1/messages/om_q/reply")
+	expect("when Lark refuses", "POST /im/v1/message_cot", "POST /cardkit/v1/cards", "POST /im/v1/messages/om_q/reply")
 }

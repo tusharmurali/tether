@@ -109,6 +109,7 @@ type Item struct {
 	Tool   string // the tool's name
 	Done   bool   // the call has returned
 	Failed bool   // and it returned an error
+	Result string // what it returned
 }
 
 // Usage is what a run used, as the agent reckons it.

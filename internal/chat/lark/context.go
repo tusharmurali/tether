@@ -90,18 +90,29 @@ func (c *Chat) Detail(ctx context.Context, m chat.Message, dir string) chat.Deta
 	}
 	if m.ReplyTo != "" {
 		try("message replied to", func() error {
-			quotes, err := c.quotes(ctx, m.ReplyTo, dir)
-			if len(quotes) > 0 {
-				d.ReplyTo = &quotes[0]
+			items, err := c.fetch(ctx, m.ReplyTo)
+			if err != nil || len(items) == 0 {
+				return err
 			}
+			q, files := c.quote(items[0])
+			q.Files, err = c.save(ctx, m.ReplyTo, files, dir)
+			d.ReplyTo = &q
 			return err
 		})
 	}
 	if m.Forwarded {
 		try("forwarded messages", func() error {
-			quotes, err := c.quotes(ctx, m.ID, dir)
-			if len(quotes) > 0 {
-				d.Forwarded = quotes[1:] // the first is the message that carries the rest
+			items, err := c.fetch(ctx, m.ID)
+			for _, item := range items {
+				if str(item.UpperMessageId) == "" {
+					continue // the message that carries the rest
+				}
+				// Lark does not give out a forwarded message's attachments.
+				q, files := c.quote(item)
+				if len(files) > 0 {
+					q.Text = strings.TrimSpace(q.Text + " [" + plural(len(files), "attachment") + ", which cannot be read]")
+				}
+				d.Forwarded = append(d.Forwarded, q)
 			}
 			return err
 		})
@@ -144,24 +155,6 @@ func (c *Chat) fetch(ctx context.Context, id string) ([]*larkim.Message, error) 
 	return resp.Data.Items, nil
 }
 
-// quotes returns a message and those it forwards as quotes, with their
-// attachments saved under dir.
-func (c *Chat) quotes(ctx context.Context, id, dir string) ([]chat.Quote, error) {
-	items, err := c.fetch(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	var quotes []chat.Quote
-	for _, item := range items {
-		q, files := c.quote(item)
-		if q.Files, err = c.save(ctx, str(item.MessageId), files, dir); err != nil {
-			c.log.Warn("message detail", "what", "quoted attachments", "id", str(item.MessageId), "err", err)
-		}
-		quotes = append(quotes, q)
-	}
-	return quotes, nil
-}
-
 // quote converts a message read back from Lark. Its attachments are
 // returned unfetched.
 func (c *Chat) quote(item *larkim.Message) (chat.Quote, []chat.File) {
@@ -191,10 +184,11 @@ func (c *Chat) quote(item *larkim.Message) (chat.Quote, []chat.File) {
 		q.Text = "[" + str(item.MsgType) + "]"
 		return q, nil
 	}
+	names := map[string]string{}
 	for _, mention := range item.Mentions {
-		body.text = strings.ReplaceAll(body.text, str(mention.Key), "@"+str(mention.Name))
+		names[str(mention.Key)] = "@" + str(mention.Name)
 	}
-	q.Text = strings.TrimSpace(body.text)
+	q.Text = strings.TrimSpace(named(body.text, names))
 	return q, body.files
 }
 

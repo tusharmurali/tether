@@ -36,6 +36,13 @@ func TestMessage(t *testing.T) {
 		t.Errorf("group text = %+v, %v\nwant %+v", m, ok, want)
 	}
 
+	// The key of one mention can be the start of another's.
+	m, _ = c.message(received("group", "text", `{"text":"@_user_1 and @_user_10"}`,
+		mention("@_user_1", "ou_a", "Ann"), mention("@_user_10", "ou_b", "Bo")))
+	if m.Text != "@Ann and @Bo" {
+		t.Errorf("mentions = %q", m.Text)
+	}
+
 	m, ok = c.message(received("p2p", "post", `{"title":"Plan","content":[[{"tag":"text","text":"see "},{"tag":"a","text":"this","href":"https://example.com"}],[{"tag":"at","user_id":"@_user_1"},{"tag":"text","text":" go"}]]}`,
 		mention("@_user_1", "ou_bot", "Bot")))
 	if !ok || !m.Direct || !m.Mentioned || m.Text != "Plan\nsee this (https://example.com)\n go" {

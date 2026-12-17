@@ -1,6 +1,7 @@
 package lark
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	larkcore "github.com/larksuite/oapi-sdk-go/v3/core"
+	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 
 	"github.com/tusharmurali/tether/internal/chat"
 )
@@ -31,10 +33,11 @@ type progress struct {
 	clock    int64 // the time on the last event; Lark wants each later than the one before
 }
 
-// The most Lark takes in one request, and in one event.
+// Lark takes this many events in one request. An event holds 4,096
+// characters, and text written as JSON can be six times its length.
 const (
 	maxEvents     = 50
-	maxEventBytes = 800
+	maxEventBytes = 600
 )
 
 // progress has Lark show an agent at work in reply to a message.
@@ -49,23 +52,17 @@ func (c *Chat) progress(ctx context.Context, to chat.Message, answer *reply) (*p
 		return nil, err
 	}
 	p := &progress{c: c, answer: answer, id: made.ID, msg: made.Msg, returned: map[int]bool{}}
-	return p, p.send(ctx, []event{p.event("RUN_STARTED", map[string]any{"threadId": made.Msg, "runId": made.ID})})
+	return p, p.send(ctx, []*larkim.MessageCot{p.event("RUN_STARTED", map[string]any{"threadId": made.Msg, "runId": made.ID})})
 }
 
-// event is one AG-UI event as Lark takes it.
-type event struct {
-	Type    string `json:"event_type"`
-	Content string `json:"content"`
-	At      int64  `json:"timestamp"`
-}
-
-func (p *progress) event(kind string, content map[string]any) event {
+// event returns one AG-UI event as Lark takes it.
+func (p *progress) event(kind string, content map[string]any) *larkim.MessageCot {
 	p.clock = max(p.clock+1, time.Now().UnixMilli())
 	b, _ := json.Marshal(content)
-	return event{kind, string(b), p.clock}
+	return larkim.NewMessageCotBuilder().EventType(kind).Content(string(b)).Timestamp(strconv.FormatInt(p.clock, 10)).Build()
 }
 
-func (p *progress) send(ctx context.Context, events []event) error {
+func (p *progress) send(ctx context.Context, events []*larkim.MessageCot) error {
 	for len(events) > 0 {
 		n := min(len(events), maxEvents)
 		err := p.c.call(ctx, http.MethodPut, "/open-apis/im/v1/message_cot",
@@ -81,7 +78,7 @@ func (p *progress) send(ctx context.Context, events []event) error {
 // Update tells Lark what v has that the view before it did not. Once the
 // run is over, it ends the display and posts the answer.
 func (p *progress) Update(ctx context.Context, v chat.View) error {
-	var events []event
+	var events []*larkim.MessageCot
 	add := func(kind string, content map[string]any) { events = append(events, p.event(kind, content)) }
 	// Lark is told of text a piece at a time.
 	write := func(kind, key, id, text string) {
@@ -122,10 +119,8 @@ func (p *progress) Update(ctx context.Context, v chat.View) error {
 		switch {
 		case item.Kind == chat.Tool:
 			if item.Done && !p.returned[i] {
-				result := "done"
-				if item.Failed {
-					result = "failed"
-				}
+				// An event has room for the start of what the tool returned.
+				result := split(cmp.Or(item.Result, "done"), maxEventBytes, maxLines)[0]
 				add("TOOL_CALL_RESULT", map[string]any{"messageId": id + "r", "toolCallId": id, "content": result})
 				p.returned[i] = true
 			}
@@ -147,7 +142,7 @@ func (p *progress) Update(ctx context.Context, v chat.View) error {
 	reason := "done"
 	if v.State == chat.Failed {
 		reason = "error"
-		add("RUN_ERROR", map[string]any{"message": v.Note, "code": "failed"})
+		add("RUN_ERROR", map[string]any{"message": cmp.Or(v.Note, "The run failed."), "code": "failed"})
 	} else {
 		add("RUN_FINISHED", map[string]any{"threadId": p.msg, "runId": p.id})
 	}

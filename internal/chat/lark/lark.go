@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"strings"
 
 	sdk "github.com/larksuite/oapi-sdk-go/v3"
@@ -94,16 +96,16 @@ func (c *Chat) Receive(ctx context.Context, handle func(chat.Message)) error {
 // under way: then it has Lark show the agent at work, and the card follows
 // with the answer.
 func (c *Chat) Reply(ctx context.Context, to chat.Message, v chat.View) (chat.Reply, error) {
-	r := &reply{c: c, post: func(content string) (string, error) {
+	r := &reply{c: c, send: func(content string) error {
 		resp, err := c.api.Im.Message.Reply(ctx, larkim.NewReplyMessageReqBuilder().MessageId(to.ID).
 			Body(larkim.NewReplyMessageReqBodyBuilder().MsgType("interactive").Content(content).Build()).Build())
 		if err != nil {
-			return "", err
+			return err
 		}
 		if !resp.Success() {
-			return "", fmt.Errorf("reply: code %d: %s", resp.Code, resp.Msg)
+			return fmt.Errorf("reply: code %d: %s", resp.Code, resp.Msg)
 		}
-		return *resp.Data.MessageId, nil
+		return nil
 	}}
 	if v.Settings["style"] == "agent" && v.State == chat.Running {
 		p, err := c.progress(ctx, to, r)
@@ -116,16 +118,16 @@ func (c *Chat) Reply(ctx context.Context, to chat.Message, v chat.View) (chat.Re
 }
 
 func (c *Chat) Send(ctx context.Context, chatID string, v chat.View) (chat.Reply, error) {
-	r := &reply{c: c, post: func(content string) (string, error) {
+	r := &reply{c: c, send: func(content string) error {
 		resp, err := c.api.Im.Message.Create(ctx, larkim.NewCreateMessageReqBuilder().ReceiveIdType("chat_id").
 			Body(larkim.NewCreateMessageReqBodyBuilder().ReceiveId(chatID).MsgType("interactive").Content(content).Build()).Build())
 		if err != nil {
-			return "", err
+			return err
 		}
 		if !resp.Success() {
-			return "", fmt.Errorf("send: code %d: %s", resp.Code, resp.Msg)
+			return fmt.Errorf("send: code %d: %s", resp.Code, resp.Msg)
 		}
-		return *resp.Data.MessageId, nil
+		return nil
 	}}
 	return r, r.Update(ctx, v)
 }
@@ -183,15 +185,25 @@ func (c *Chat) message(ev *larkim.P2MessageReceiveV1) (chat.Message, bool) {
 	}
 	// Text carries each mention as a placeholder key. The bot's own is dropped
 	// and the rest become names.
+	names := map[string]string{}
 	for _, mention := range in.Mentions {
-		name := "@" + str(mention.Name)
+		names[str(mention.Key)] = "@" + str(mention.Name)
 		if mention.Id != nil && str(mention.Id.OpenId) == c.botID {
-			m.Mentioned, name = true, ""
+			m.Mentioned, names[str(mention.Key)] = true, ""
 		}
-		text = strings.ReplaceAll(text, str(mention.Key), name)
 	}
-	m.Text = strings.TrimSpace(text)
+	m.Text = strings.TrimSpace(named(text, names))
 	return m, true
+}
+
+// named puts names in the place of a text's mention keys, the longest key
+// first: "@_user_1" is the start of "@_user_10".
+func named(text string, names map[string]string) string {
+	keys := slices.SortedFunc(maps.Keys(names), func(a, b string) int { return len(b) - len(a) })
+	for _, key := range keys {
+		text = strings.ReplaceAll(text, key, names[key])
+	}
+	return text
 }
 
 // content is what a message holds.

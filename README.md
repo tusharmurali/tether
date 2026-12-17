@@ -28,7 +28,7 @@ go install github.com/tusharmurali/tether/cmd/tether@latest
 
 ## Set up
 
-1. Create a bot app in the Lark or Feishu developer console. Give it the bot feature, permission to read and send messages, and subscribe it to the message received event and the card action callback over the long connection.
+1. Create a bot app in the Lark or Feishu developer console. Give it the bot feature, permission to read and send messages and to create and update cards, and subscribe it to the message received event and the card action callback over the long connection.
 2. Save its app secret in a file only you can read.
 3. Write `~/.config/tether/config.toml`:
 
@@ -155,7 +155,6 @@ The settings `style`, `steps`, `reasoning`, `footer` and `streaming` can be set 
 | Setting | What to know |
 |---|---|
 | `style = "agent"` | Lark shows the run as it shows its own agents, and a card with the answer follows. It has no Stop button; `/stop` works. If Lark refuses, the reply is a card. |
-| `streaming = "on"` | Lark does not report a button pressed on a card that is streaming, so the card has no Stop button; `/stop` works. |
 | `reasoning` | Shows what the agent reports of its reasoning. Some models report none. |
 
 ## How the agent uses the bridge
