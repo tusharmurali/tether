@@ -8,19 +8,19 @@ It keeps one agent process running per conversation. A second message goes to a 
 
 - One session per chat, and per thread in a chat with threads. A message sent while a run is going reaches the agent in the same run.
 - The reply card appears when the message arrives and fills in as the agent works, with a Stop button while it runs. Each chat or thread chooses what it shows: the tool calls, the reasoning, a footer with the time and tokens used, and whether Lark types the answer out.
-- Or the reply is Lark's own display of an agent at work, followed by a card with the answer.
-- Jobs: the agent can schedule a reminder, a follow-up or a recurring check for itself. Jobs can also be set in the config file, with a gate command so the agent wakes only when a check fails.
-- Webhooks: a signed HTTP request starts a run in a chat.
-- Worktrees: each conversation gets its own git worktree of a repository, prepared ahead of time, so a code task starts with dependencies installed.
-- Access lists, and per-sender private paths (Linux, with bubblewrap) so each sender's agent sees only that sender's logins.
+- A chat can instead use Lark's own display of an agent at work, followed by a card with the answer.
+- The agent can schedule jobs for itself: a reminder, a follow-up or a recurring check. You can also set jobs in the config file, with a gate command so the agent wakes only when a check fails.
+- A signed HTTP request to a webhook starts a run in a chat.
+- Each conversation can get its own git worktree of a repository, prepared ahead of time, so a code task starts with dependencies installed.
+- Access lists say who the bot answers. On Linux with bubblewrap, each sender can have private paths, so a sender's agent sees only that sender's logins.
 - Idle processes are closed and resumed on the next message. Stuck and dead runs are stopped and reported. Messages survive a restart.
 - Images, files, audio and video sent to the bot are saved for the agent to open. A message that replies to another, or forwards others, reaches the agent with what it refers to, and with who sent it and in which chat.
 - A long answer continues across several cards.
-- Works with a Claude subscription login or `ANTHROPIC_API_KEY`: it runs the `claude` command as you would.
+- It works with a Claude subscription login or `ANTHROPIC_API_KEY`, because it runs the `claude` command as you would.
 
 ## Install
 
-Go 1.26 or later, and the `claude` command signed in.
+You need Go 1.26 or later and the `claude` command, signed in.
 
 ```sh
 go install github.com/tusharmurali/tether/cmd/tether@latest
