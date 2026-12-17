@@ -1001,8 +1001,14 @@ func TestFreshRequestWaitsForTheRunToEnd(t *testing.T) {
 	f.m.Wake("e2", "oc_ops", "alerts", "hello", true)
 	f.m.Wake("e2", "oc_ops", "alerts", "hello", true) // delivered twice
 	f.agent.session(0).finish()
-	if v, _ := f.chat.reply(t, 2); v.Text() != "hi" {
-		t.Errorf("the second event's reply = %+v", v)
+	// Each run posts when it ends, and the two posts may land in either order.
+	var texts []string
+	for n := 1; n <= 2; n++ {
+		v, _ := f.chat.reply(t, n)
+		texts = append(texts, v.Text())
+	}
+	if slices.Sort(texts); !slices.Equal(texts, []string{"hi", "working, finished"}) {
+		t.Errorf("the two events' replies = %q", texts)
 	}
 	if sent := f.agent.session(0).sent(); len(sent) != 1 {
 		t.Errorf("the first run was also sent %q; a fresh request is not added to a run", sent[1:])
@@ -1099,6 +1105,10 @@ func TestRunNobodyAskedForPostsOnceOrNotAtAll(t *testing.T) {
 		t.Fatalf("quiet = %q, %v", out, err)
 	}
 	f.agent.session(0).finish()
+	eventually(t, "the quiet run ends", func() bool {
+		left, err := f.store.Unfinished()
+		return err == nil && len(left) == 0
+	})
 	// A person's message is always answered.
 	f.chat.in <- chat.Message{ID: "m1", ChatID: "oc_ops", Direct: true, Text: "long"}
 	f.chat.await(t, 2, func(v chat.View) bool { return v.Text() == "working" })
