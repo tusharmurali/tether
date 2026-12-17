@@ -127,7 +127,7 @@ func (c *Chat) History(ctx context.Context, chatID, threadID string, n int) ([]c
 	if threadID != "" {
 		req = req.ContainerIdType("thread").ContainerId(threadID)
 	}
-	resp, err := c.api.Im.Message.List(ctx, req.SortType("ByCreateTimeDesc").PageSize(n).WithSenderName(true).Build())
+	resp, err := c.api.Im.Message.List(ctx, req.SortType("ByCreateTimeDesc").PageSize(n).WithSenderName(true).CardMsgContentType(asSent).Build())
 	if err != nil {
 		return nil, err
 	}
@@ -143,9 +143,13 @@ func (c *Chat) History(ctx context.Context, chatID, threadID string, n int) ([]c
 	return quotes, nil
 }
 
+// asSent has Lark return a card as the JSON its sender wrote. What it returns
+// otherwise leaves out the text of the cards most bots send now.
+const asSent = "user_card_content"
+
 // fetch returns a message and, if it forwards others, those after it.
 func (c *Chat) fetch(ctx context.Context, id string) ([]*larkim.Message, error) {
-	resp, err := c.api.Im.Message.Get(ctx, larkim.NewGetMessageReqBuilder().MessageId(id).WithSenderName(true).Build())
+	resp, err := c.api.Im.Message.Get(ctx, larkim.NewGetMessageReqBuilder().MessageId(id).WithSenderName(true).CardMsgContentType(asSent).Build())
 	if err != nil {
 		return nil, err
 	}
@@ -178,6 +182,10 @@ func (c *Chat) quote(item *larkim.Message) (chat.Quote, []chat.File) {
 	var raw string
 	if item.Body != nil {
 		raw = str(item.Body.Content)
+	}
+	if str(item.MsgType) == "interactive" && raw != "" {
+		q.Text = raw // the agent reads the card's JSON as it is
+		return q, nil
 	}
 	body, ok := read(str(item.MsgType), raw)
 	if !ok {

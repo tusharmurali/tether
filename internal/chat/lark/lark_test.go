@@ -82,6 +82,9 @@ func TestQuote(t *testing.T) {
 			chat.Quote{Sender: "Ana", At: time.UnixMilli(1800000000000), Text: "ask @Sam"}},
 		{larkim.Message{MsgType: p("interactive"), Sender: &larkim.Sender{Id: p("cli_me"), SenderType: p("app")}},
 			chat.Quote{Sender: "you", Text: "[interactive]"}},
+		{larkim.Message{MsgType: p("interactive"), Body: &larkim.MessageBody{Content: p(`{"schema":"2.0","body":{}}`)},
+			Sender: &larkim.Sender{Id: p("cli_other"), SenderType: p("app")}},
+			chat.Quote{Sender: "a bot", Text: `{"schema":"2.0","body":{}}`}},
 		{larkim.Message{MsgType: p("text"), Deleted: &deleted, Sender: &larkim.Sender{Id: p("cli_other"), SenderType: p("app")}},
 			chat.Quote{Sender: "a bot", Text: "[deleted]"}},
 	} {
