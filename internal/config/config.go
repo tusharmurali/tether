@@ -111,10 +111,6 @@ type Settings struct {
 	// Bots is which messages from other bots are answered: "ignore" for
 	// none, or "mention" for those that mention the bot.
 	Bots string `toml:"bots"`
-	// Style is what a reply is: "card" for a card that fills in as the agent
-	// works, or "agent" for Lark's own display of an agent at work, followed
-	// by a card with the answer.
-	Style string `toml:"style"`
 	// Steps is whether a reply lists the agent's tool calls: "open",
 	// "collapsed" for a list that opens when clicked, or "off".
 	Steps string `toml:"steps"`
@@ -131,7 +127,7 @@ type Settings struct {
 
 // Map returns the value of each of chat.Settings, by name.
 func (s Settings) Map() map[string]string {
-	return map[string]string{"respond": s.Respond, "bots": s.Bots, "style": s.Style, "steps": s.Steps,
+	return map[string]string{"respond": s.Respond, "bots": s.Bots, "steps": s.Steps,
 		"reasoning": s.Reasoning, "footer": s.Footer, "streaming": s.Streaming}
 }
 
@@ -222,7 +218,7 @@ func Default() Config {
 	return Config{
 		Agent: Agent{Command: "claude", Dir: "~"},
 		Chat: Chat{Priority: "next", Ack: "OnIt", UpdateInterval: 300 * time.Millisecond,
-			Settings: Settings{Respond: "mention", Bots: "ignore", Style: "card", Steps: "open", Reasoning: "off", Footer: "off", Streaming: "off"}},
+			Settings: Settings{Respond: "mention", Bots: "ignore", Steps: "open", Reasoning: "off", Footer: "off", Streaming: "off"}},
 		Session:   Session{Idle: 30 * time.Minute, MaxWarm: 8},
 		Run:       Run{Drain: 5 * time.Minute},
 		Worktrees: Worktrees{Keep: 72 * time.Hour},

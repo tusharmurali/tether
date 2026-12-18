@@ -106,16 +106,16 @@ func TestRepos(t *testing.T) {
 
 func TestDisplayAndHooks(t *testing.T) {
 	const lark = "[lark]\napp_id = \"a\"\napp_secret_file = \"s\"\n"
-	c, err := Load(write(t, lark+"[chat]\nsteps = \"off\"\n[chats.oc_1]\nreasoning = \"open\"\nstyle = \"agent\"\n[hook]\nrun_end = \"logger done\"\n"))
+	c, err := Load(write(t, lark+"[chat]\nsteps = \"off\"\n[chats.oc_1]\nreasoning = \"open\"\n[hook]\nrun_end = \"logger done\"\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	own := c.Chats["oc_1"].Settings.Map()
-	if c.Chat.Steps != "off" || own["reasoning"] != "open" || own["style"] != "agent" || own["steps"] != "" || c.Hook["run_end"] != "logger done" {
+	if c.Chat.Steps != "off" || own["reasoning"] != "open" || own["steps"] != "" || c.Hook["run_end"] != "logger done" {
 		t.Errorf("chat = %+v, chats = %+v, hook = %v", c.Chat, c.Chats, c.Hook)
 	}
 	c, err = Load(write(t, lark))
-	want := map[string]string{"respond": "mention", "bots": "ignore", "style": "card", "steps": "open", "reasoning": "off", "footer": "off", "streaming": "off"}
+	want := map[string]string{"respond": "mention", "bots": "ignore", "steps": "open", "reasoning": "off", "footer": "off", "streaming": "off"}
 	if err != nil || !maps.Equal(c.Chat.Settings.Map(), want) {
 		t.Errorf("default settings = %v, %v", c.Chat.Settings.Map(), err)
 	}

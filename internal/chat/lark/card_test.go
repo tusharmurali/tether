@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -143,7 +142,7 @@ func (f *fakeLark) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"code":230099,"msg":"refused"}`)
 		return
 	}
-	fmt.Fprintf(w, `{"code":0,"msg":"ok","data":{"message_id":"om_%d","card_id":"card","cot_id":"cot"}}`, len(f.calls))
+	fmt.Fprintf(w, `{"code":0,"msg":"ok","data":{"message_id":"om_%d","card_id":"card"}}`, len(f.calls))
 }
 
 // taken returns the calls made since the last time it was asked, and the
@@ -244,99 +243,4 @@ func TestLongAnswerTakesSeveralCards(t *testing.T) {
 	if calls, _ := f.taken(); len(calls) != 3 {
 		t.Errorf("a finished answer: %q", calls)
 	}
-}
-
-func TestAgentStyle(t *testing.T) {
-	c, f := withFakeLark(t)
-	ctx := context.Background()
-	to := chat.Message{ID: "om_q", ChatID: "oc_1"}
-	view := func(state chat.State, items ...chat.Item) chat.View {
-		return chat.View{State: state, Items: items, Stop: "oc_1", Settings: map[string]string{"style": "agent", "streaming": "on"}}
-	}
-	// events returns the kinds of the events sent since it was last asked.
-	events := func() (kinds []string) {
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		var last int64
-		for i, call := range f.calls {
-			if call != "PUT /im/v1/message_cot" {
-				kinds = append(kinds, call)
-				continue
-			}
-			sent, _ := f.bodies[i]["events"].([]any)
-			if len(sent) > maxEvents {
-				t.Errorf("%d events in one request", len(sent))
-			}
-			for _, e := range sent {
-				e := e.(map[string]any)
-				if at, _ := strconv.ParseInt(e["timestamp"].(string), 10, 64); at <= last {
-					t.Errorf("event times do not rise: %v then %v", last, at)
-				} else {
-					last = at
-				}
-				kinds = append(kinds, e["event_type"].(string))
-			}
-		}
-		f.calls, f.bodies = nil, nil
-		return kinds
-	}
-	expect := func(what string, want ...string) {
-		t.Helper()
-		if got := events(); !reflect.DeepEqual(got, want) {
-			t.Errorf("%s:\n%q\nwant\n%q", what, got, want)
-		}
-	}
-
-	r, err := c.Reply(ctx, to, view(chat.Running))
-	if err != nil {
-		t.Fatal(err)
-	}
-	expect("a run begins", "POST /im/v1/message_cot", "RUN_STARTED")
-	thought, tool := chat.Item{Kind: chat.Thought, Text: "Hm"}, chat.Item{Kind: chat.Tool, Tool: "Bash", Text: "{}"}
-	r.Update(ctx, view(chat.Running, thought))
-	expect("reasoning", "REASONING_START", "REASONING_MESSAGE_START", "REASONING_MESSAGE_CONTENT")
-	thought.Text += "m."
-	r.Update(ctx, view(chat.Running, thought, chat.Item{Text: "Look"}))
-	expect("more reasoning, then text", "REASONING_MESSAGE_CONTENT", "REASONING_MESSAGE_END", "REASONING_END", "TEXT_MESSAGE_START", "TEXT_MESSAGE_CONTENT")
-	r.Update(ctx, view(chat.Running, thought, chat.Item{Text: "Looking."}, tool, tool))
-	expect("two tool calls", "TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_END",
-		"TOOL_CALL_START", "TOOL_CALL_ARGS", "TOOL_CALL_END", "TOOL_CALL_START", "TOOL_CALL_ARGS", "TOOL_CALL_END")
-	r.Update(ctx, view(chat.Running, thought, chat.Item{Text: "Looking."}, tool, tool))
-	expect("nothing new")
-	done := tool
-	done.Done = true
-	r.Update(ctx, view(chat.Running, thought, chat.Item{Text: "Looking."}, done, tool))
-	expect("a tool call returns", "TOOL_CALL_RESULT")
-	long := chat.Item{Text: strings.Repeat("é", maxEventBytes*10)}
-	r.Update(ctx, view(chat.Done, thought, chat.Item{Text: "Looking."}, done, done, long))
-	got := events()
-	if n := len(got); n != 26 || got[0] != "TOOL_CALL_RESULT" || got[1] != "TEXT_MESSAGE_START" || got[22] != "TEXT_MESSAGE_END" ||
-		!reflect.DeepEqual(got[23:], []string{"RUN_FINISHED", "POST /im/v1/message_cot/complete/cot", "POST /im/v1/messages/om_q/reply"}) {
-		t.Errorf("the run ends: %d events, %q … %q", n, got[:2], got[max(0, n-5):])
-	}
-
-	// A run that fails says so, and the card after it holds the words alone.
-	r, _ = c.Reply(ctx, to, view(chat.Running, tool))
-	r.Update(ctx, chat.View{State: chat.Failed, Items: []chat.Item{tool, {Text: "Half"}}, Note: "The run failed: x"})
-	f.mu.Lock()
-	n := len(f.bodies)
-	last, _ := f.bodies[n-1]["content"].(string)
-	f.mu.Unlock()
-	if _, shown := parts(t, last); !reflect.DeepEqual(shown, []string{"markdown: Half", "div: The run failed: x"}) {
-		t.Errorf("the card after a failed run: %q", shown)
-	}
-	if got := events(); !reflect.DeepEqual(got[len(got)-4:], []string{"TEXT_MESSAGE_END", "RUN_ERROR", "POST /im/v1/message_cot/complete/cot", "POST /im/v1/messages/om_q/reply"}) {
-		t.Errorf("a run fails: %q", got)
-	}
-
-	// A run that is over when it is first shown, and a chat where Lark will
-	// not show an agent at work, get a card.
-	c.Reply(ctx, to, view(chat.Done, chat.Item{Text: "hi"}))
-	expect("a finished run", "POST /im/v1/messages/om_q/reply")
-	f.refuse = func(call string, _ map[string]any) bool { return strings.Contains(call, "message_cot") }
-	r, err = c.Reply(ctx, to, view(chat.Running, tool))
-	if _, ok := r.(*reply); err != nil || !ok {
-		t.Errorf("when Lark refuses: %T, %v", r, err)
-	}
-	expect("when Lark refuses", "POST /im/v1/message_cot", "POST /cardkit/v1/cards", "POST /im/v1/messages/om_q/reply")
 }

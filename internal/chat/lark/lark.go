@@ -92,9 +92,6 @@ func (c *Chat) Receive(ctx context.Context, handle func(chat.Message)) error {
 	return err
 }
 
-// Reply posts a card, unless the chat's style is "agent" and the run is
-// under way: then it has Lark show the agent at work, and the card follows
-// with the answer.
 func (c *Chat) Reply(ctx context.Context, to chat.Message, v chat.View) (chat.Reply, error) {
 	r := &reply{c: c, send: func(content string) error {
 		resp, err := c.api.Im.Message.Reply(ctx, larkim.NewReplyMessageReqBuilder().MessageId(to.ID).
@@ -107,13 +104,6 @@ func (c *Chat) Reply(ctx context.Context, to chat.Message, v chat.View) (chat.Re
 		}
 		return nil
 	}}
-	if v.Settings["style"] == "agent" && v.State == chat.Running {
-		p, err := c.progress(ctx, to, r)
-		if err == nil {
-			return p, p.Update(ctx, v)
-		}
-		c.log.Warn("lark would not show the agent at work, so a card does", "err", err)
-	}
 	return r, r.Update(ctx, v)
 }
 

@@ -8,7 +8,6 @@ It keeps one agent process running per conversation. A second message goes to a 
 
 - One session per chat, and per thread in a chat with threads. A message sent while a run is going reaches the agent in the same run.
 - The reply card appears when the message arrives and fills in as the agent works, with a Stop button while it runs. Each chat or thread chooses what it shows: the tool calls, the reasoning, a footer with the time and tokens used, and whether Lark types the answer out.
-- A chat can instead use Lark's own display of an agent at work, followed by a card with the answer.
 - The agent can schedule jobs for itself: a reminder, a follow-up or a recurring check. You can also set jobs in the config file, with a gate command so the agent wakes only when a check fails.
 - A signed HTTP request to a webhook starts a run in a chat.
 - Each conversation can get its own git worktree of a repository, prepared ahead of time, so a code task starts with dependencies installed.
@@ -86,7 +85,6 @@ private = []               # paths each sender gets a copy of their own of
 [chat]
 respond = "mention"        # in groups: mention, always, never
 bots = "ignore"            # other bots' messages: ignore, mention
-style = "card"             # card, or agent: Lark's display of an agent at work
 steps = "open"             # the tool calls: open, collapsed, off
 reasoning = "off"          # the reasoning: off, collapsed, open
 footer = "off"             # time and tokens used: off, on
@@ -150,12 +148,9 @@ A webhook request is signed the way GitHub signs its own: the header `X-Hub-Sign
 
 ## How a reply looks
 
-The settings `style`, `steps`, `reasoning`, `footer` and `streaming` can be set for every chat in `[chat]`, for one chat in `[chats.<id>]`, and from a chat or a thread with `/set`.
+The settings `steps`, `reasoning`, `footer` and `streaming` can be set for every chat in `[chat]`, for one chat in `[chats.<id>]`, and from a chat or a thread with `/set`.
 
-| Setting | What to know |
-|---|---|
-| `style = "agent"` | Lark shows the run as it shows its own agents, and a card with the answer follows. It has no Stop button; `/stop` works. If Lark refuses, the reply is a card. |
-| `reasoning` | Shows what the agent reports of its reasoning. Some models report none. |
+`reasoning` shows what the agent reports of its reasoning. Some models report none.
 
 ## How the agent uses the bridge
 

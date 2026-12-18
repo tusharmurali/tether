@@ -12,8 +12,6 @@ import (
 //
 //	respond    which messages in a group are answered
 //	bots       which messages from other bots are answered
-//	style      what a reply is: a card, or the platform's own display of an
-//	           agent at work, followed by a card with the answer
 //	steps      whether a reply lists the agent's tool calls, and whether the
 //	           list starts open
 //	reasoning  the same for the agent's reasoning
@@ -23,7 +21,6 @@ import (
 var Settings = map[string][]string{
 	"respond":   {"mention", "always", "never"},
 	"bots":      {"ignore", "mention"},
-	"style":     {"card", "agent"},
 	"steps":     {"open", "collapsed", "off"},
 	"reasoning": {"off", "collapsed", "open"},
 	"footer":    {"off", "on"},
