@@ -133,6 +133,8 @@ The settings `respond`, `bots`, `steps`, `narration`, `reasoning`, `footer`, `st
 
 The answer is what the agent writes after its last tool call. What it wrote before a call is shown while that call runs, and is then listed with the steps. With `narration = "answer"` all of it stays in the answer.
 
+The footer shows the tokens Claude Code reports for the turn. It reports a subagent's tokens only in a total for the whole session, so the footer leaves them out.
+
 `reasoning` shows what the agent reports of its reasoning. Claude Code reports it only when its own settings have `"showThinkingSummaries": true`, and some models report none.
 
 ## Permission to use a tool
