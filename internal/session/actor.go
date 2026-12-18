@@ -42,6 +42,7 @@ type actor struct {
 	evict chan struct{} // the manager asks for an idle process to be closed
 
 	sess      agent.Session // nil while no process is running
+	from      string        // the sender whose private paths the process sees
 	sessionID string
 	resumed   bool // the process was started from a saved session
 	pending   []sent
@@ -166,20 +167,23 @@ func (a *actor) request(ctx context.Context, req request) {
 	case command == "/set":
 		a.m.say(ctx, req, a.m.setCommand(req.Msg, args))
 	case command == "/jobs":
-		a.m.say(ctx, req, a.m.jobsCommand(a.m.scope(req.Msg), args))
+		a.m.say(ctx, req, a.m.jobsCommand(a.scope, args))
 	default:
 		a.send(ctx, req, text)
 	}
 }
 
 func (a *actor) send(ctx context.Context, req request, text string) {
-	if req.Fresh && len(a.pending) > 0 {
-		a.deferred = append(a.deferred, req) // it cannot start afresh in the middle of a run
+	cfg := a.m.cfg()
+	// A process sees one sender's private paths, so it answers nobody else.
+	other := a.sess != nil && len(cfg.Private) > 0 && req.Msg.SenderID != a.from
+	if (req.Fresh || other) && len(a.pending) > 0 {
+		a.deferred = append(a.deferred, req) // it needs a process of its own, once this run ends
 		return
 	}
-	rotate := a.m.cfg().Rotate
+	rotate := cfg.Rotate
 	idle := a.sess != nil && len(a.pending) == 0
-	if idle && (req.Fresh || rotate > 0 && time.Since(a.quiet) > rotate) {
+	if idle && (req.Fresh || other || rotate > 0 && time.Since(a.quiet) > rotate) {
 		a.cool()
 	}
 	if a.sess == nil {
@@ -190,7 +194,6 @@ func (a *actor) send(ctx context.Context, req request, text string) {
 		if req.Fresh || rotate > 0 && time.Since(used) > rotate {
 			resume = ""
 		}
-		cfg := a.m.cfg()
 		opts := agent.Options{Dir: cfg.Dir, Dirs: cfg.Dirs, Resume: resume, Prompt: cfg.Prompt}
 		if cfg.ToolsURL != "" {
 			a.token = uuid.NewString()
@@ -202,14 +205,14 @@ func (a *actor) send(ctx context.Context, req request, text string) {
 			a.m.say(ctx, req, "The agent could not be started: "+err.Error())
 			return
 		}
-		a.sess, a.resumed, a.sessionID = sess, resume != "", ""
+		a.sess, a.from, a.resumed, a.sessionID = sess, req.Msg.SenderID, resume != "", ""
 	}
 	if !req.Unasked {
 		text = a.inContext(ctx, req.Msg, text)
 	}
 	m := agent.Message{ID: uuid.NewString(), Text: text}
 	if len(a.pending) > 0 {
-		m.Priority = a.m.cfg().Priority
+		m.Priority = cfg.Priority
 	}
 	if err := a.sess.Send(m); err != nil {
 		// The process is gone; its exit arrives on the events channel next.

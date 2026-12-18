@@ -169,7 +169,7 @@ func (m *Manager) addJob(origin chat.Message, schedule, prompt string, fresh boo
 		return "", errors.New("the job has no prompt")
 	}
 	body, _ := json.Marshal(origin)
-	j := store.Job{Scope: m.scope(origin), Origin: body, Schedule: s.String(), Prompt: prompt, Fresh: fresh}
+	j := store.Job{Scope: origin.Scope(), Origin: body, Schedule: s.String(), Prompt: prompt, Fresh: fresh}
 	j.Next, _ = s.Next(now, false)
 	if j.ID, err = m.store.AddJob(j); err != nil {
 		return "", err
@@ -332,7 +332,7 @@ func (m *Manager) ListJobs(token string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return m.listJobs(m.scope(origin))
+	return m.listJobs(origin.Scope())
 }
 
 func (m *Manager) ChangeJob(token, verb string, id int64) (string, error) {
@@ -340,5 +340,5 @@ func (m *Manager) ChangeJob(token, verb string, id int64) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return m.changeJob(m.scope(origin), verb, id)
+	return m.changeJob(origin.Scope(), verb, id)
 }

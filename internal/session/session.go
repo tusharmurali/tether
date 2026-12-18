@@ -43,7 +43,8 @@ type Config struct {
 	// before it lets in.
 	Talk, Operate []string
 	// Private lists paths each sender has a copy of their own of, kept under
-	// PrivateDir. Setting it gives each sender conversations of their own.
+	// PrivateDir. An agent process sees one sender's copies, so a
+	// conversation's process is replaced when someone else speaks in it.
 	Private    []string
 	PrivateDir string
 	// Lease returns the path of a conversation's own worktree of a
@@ -200,18 +201,8 @@ func (m *Manager) handle(ctx context.Context, msg chat.Message) {
 		return
 	}
 	if m.wanted(msg) {
-		m.submit(ctx, request{ID: msg.ID, Scope: m.scope(msg), Msg: msg, Text: msg.Text})
+		m.submit(ctx, request{ID: msg.ID, Scope: msg.Scope(), Msg: msg, Text: msg.Text})
 	}
-}
-
-// scope names the conversation a message belongs to. Where senders have
-// private paths, each sender's agent runs apart from the others', so each
-// has conversations of their own.
-func (m *Manager) scope(msg chat.Message) string {
-	if len(m.cfg().Private) > 0 && msg.SenderID != "" {
-		return msg.Scope() + "@" + msg.SenderID
-	}
-	return msg.Scope()
 }
 
 // submit records a request and, unless it was recorded before, has it done.

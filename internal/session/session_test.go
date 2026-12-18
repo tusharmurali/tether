@@ -193,7 +193,7 @@ func (s *fakeSession) Send(m agent.Message) error {
 	s.mu.Lock()
 	s.texts = append(s.texts, m.Text)
 	s.mu.Unlock()
-	switch m.Text {
+	switch m.Text[strings.LastIndex(m.Text, "\n")+1:] { // what was typed, after what the bridge says of it
 	case "long":
 		s.events <- agent.Event{Kind: agent.Text, Text: "working"}
 	case "look":
@@ -797,24 +797,39 @@ func TestRights(t *testing.T) {
 	}
 }
 
-func TestSendersWithPrivatePathsAreKeptApart(t *testing.T) {
+func TestAProcessAnswersOneSenderWithPrivatePaths(t *testing.T) {
 	dir := t.TempDir()
 	private, path := filepath.Join(dir, "private"), filepath.Join(dir, "login")
 	f := startWith(t, filepath.Join(dir, "db"), Config{Private: []string{path}, PrivateDir: private})
 	defer f.stop()
-	group := func(id, sender string) chat.Message {
-		return chat.Message{ID: id, ChatID: "group", SenderID: sender, Mentioned: true, Text: "hello"}
+	group := func(id, sender, text string) chat.Message {
+		return chat.Message{ID: id, ChatID: "group", SenderID: sender, Mentioned: true, Text: text}
 	}
 
-	f.chat.in <- group("m1", "ou_1")
+	f.chat.in <- group("m1", "ou_1", "hello")
 	f.chat.reply(t, 1)
-	f.chat.in <- group("m2", "ou_2")
+	f.chat.in <- group("m2", "ou_1", "hello")
 	f.chat.reply(t, 2)
-	f.chat.in <- group("m3", "ou_1")
+	if starts := f.agent.started(); len(starts) != 1 {
+		t.Fatalf("%d agent processes for one sender's two messages", len(starts))
+	}
+
+	// Someone else's message waits for the run to end, and then gets a
+	// process of its own in the same session.
+	f.chat.in <- group("m3", "ou_1", "long")
+	eventually(t, "the long run starts", func() bool { return len(f.agent.session(0).sent()) == 3 })
+	f.chat.in <- group("m4", "ou_2", "hello")
+	f.agent.session(0).finish()
 	f.chat.reply(t, 3)
+	if v, to := f.chat.reply(t, 4); v.Text() != "hi" || to != "m4" {
+		t.Errorf("the second sender was told %q in reply to %s", v.Text(), to)
+	}
+	if sent := f.agent.session(0).sent(); len(sent) != 3 {
+		t.Errorf("the first sender's process was sent %d messages, want its own 3", len(sent))
+	}
 	starts := f.agent.started()
-	if len(starts) != 2 {
-		t.Fatalf("%d agent processes for two senders, want one each", len(starts))
+	if len(starts) != 2 || starts[1].Resume != "session1" {
+		t.Fatalf("starts = %+v; want a second process resuming the first's session", starts)
 	}
 	for i, user := range []string{"ou_1", "ou_2"} {
 		wrap := starts[i].Wrap
@@ -830,7 +845,7 @@ func TestSendersWithPrivatePathsAreKeptApart(t *testing.T) {
 	if err := f.m.Wake("w1", "group", "hook", "hello", false); err != nil {
 		t.Fatal(err)
 	}
-	f.chat.reply(t, 4)
+	f.chat.reply(t, 5)
 	if starts := f.agent.started(); len(starts) != 3 || len(starts[2].Wrap) != 0 {
 		t.Errorf("the webhook's run: %d starts, wrapped in %q", len(starts), starts[len(starts)-1].Wrap)
 	}

@@ -66,7 +66,9 @@ type Agent struct {
 	// Private lists paths, such as a tool's login directory, that each
 	// sender gets a copy of their own of: an agent answering one sender finds
 	// that sender's copy there, empty at first, and cannot see anyone else's.
-	// With it set, each sender also has conversations of their own. A run
+	// A conversation is still shared: when someone else speaks in it, the
+	// agent is restarted on their copies and resumes the session, so the
+	// agent's own session files must not be under a private path. A run
 	// nobody sent, such as a webhook's, sees the real paths. It needs
 	// bubblewrap, so Linux.
 	Private []string `toml:"private"`

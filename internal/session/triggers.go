@@ -80,7 +80,7 @@ func (m *Manager) Worktree(ctx context.Context, token, repo string) (string, err
 	if m.cfg().Lease == nil {
 		return "", errors.New("the bridge has no repositories set up")
 	}
-	return m.cfg().Lease(ctx, m.scope(origin), repo)
+	return m.cfg().Lease(ctx, origin.Scope(), repo)
 }
 
 // History returns the latest messages of a running agent's chat or thread,
