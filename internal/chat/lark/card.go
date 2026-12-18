@@ -82,7 +82,8 @@ func card(v chat.View, answer string) string {
 			steps = append([]string{fmt.Sprint(earlier, " earlier")}, steps[earlier:]...)
 		}
 		// A tool's input is not Markdown.
-		elements = append(elements, panel(count, v.Settings["steps"] == "open", map[string]any{
+		// Collapsed steps close when the run ends.
+		elements = append(elements, panel(count, v.Settings["steps"] == "open" || v.State == chat.Running, map[string]any{
 			"tag": "div", "text": map[string]any{"tag": "plain_text", "text_size": "notation", "content": strings.Join(steps, "\n")}}))
 	}
 	if answer != "" {

@@ -103,16 +103,17 @@ type Settings struct {
 	// none, or "mention" for those that mention the bot.
 	Bots string `toml:"bots"`
 	// Steps is whether a reply lists the agent's tool calls: "open",
-	// "collapsed" for a list that opens when clicked, or "off".
+	// "collapsed" for a list that closes when the run ends and opens when
+	// clicked, or "off".
 	Steps string `toml:"steps"`
-	// Reasoning is the same for the agent's reasoning.
+	// Reasoning is whether a reply shows the agent's reasoning: "open",
+	// "collapsed" for text that opens when clicked, or "off".
 	Reasoning string `toml:"reasoning"`
 	// Footer is whether a finished reply says how long the run took and
 	// what it used: "on" or "off".
 	Footer string `toml:"footer"`
 	// Streaming is whether Lark types an answer out as it is written: "on"
-	// or "off". Lark does not report a button pressed on a card that is
-	// streaming, so a reply that streams has no stop button; /stop works.
+	// or "off".
 	Streaming string `toml:"streaming"`
 }
 
@@ -174,7 +175,7 @@ func Default() Config {
 	return Config{
 		Agent: Agent{Command: "claude", Dir: "~"},
 		Chat: Chat{Priority: "next", Ack: "OnIt", UpdateInterval: 300 * time.Millisecond,
-			Settings: Settings{Respond: "mention", Bots: "ignore", Steps: "open", Reasoning: "off", Footer: "off", Streaming: "off"}},
+			Settings: Settings{Respond: "mention", Bots: "ignore", Steps: "collapsed", Reasoning: "collapsed", Footer: "off", Streaming: "on"}},
 		Session: Session{Idle: 30 * time.Minute, MaxWarm: 8},
 		Run:     Run{Drain: 5 * time.Minute},
 		State:   "~/.local/state/tether",

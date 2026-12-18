@@ -98,6 +98,8 @@ func TestCard(t *testing.T) {
 			"markdown: Looking.",
 			"markdown: 1m23s · 1 step · 45.2k tokens in, 310 out",
 		}},
+		"finished, steps collapsed": {chat.View{State: chat.Done, Settings: map[string]string{"steps": "collapsed"}, Items: items[1:3]}, false, []string{
+			"panel 1 step (open false): ✓ Bash {\"command\":\"ls\"}", "markdown: Looking."}},
 		"finished, footer off":   {chat.View{State: chat.Done, Items: items[1:2], Took: time.Second}, false, []string{"markdown: Looking."}},
 		"finished with no words": {chat.View{State: chat.Done}, false, []string{"markdown: Done."}},
 		"stopped":                {chat.View{State: chat.Stopped, Items: items[1:2]}, false, []string{"markdown: Looking.\n\nStopped."}},
@@ -119,7 +121,7 @@ func TestCard(t *testing.T) {
 			chat.Item{Kind: chat.Thought, Text: strings.Repeat("x", 999)})
 	}
 	_, got := elements(t, chat.View{Items: long})
-	if len(got) != 3 || !strings.HasPrefix(got[1], "panel 25 steps (open false): 5 earlier\n✓ T5 \n") || !strings.HasSuffix(got[1], "✓ T24 ") {
+	if len(got) != 3 || !strings.HasPrefix(got[1], "panel 25 steps (open true): 5 earlier\n✓ T5 \n") || !strings.HasSuffix(got[1], "✓ T24 ") {
 		t.Errorf("a long run's steps = %q", got)
 	}
 	if n := len(got[0]); n < maxThoughtBytes || n > maxThoughtBytes+100 || !strings.HasSuffix(got[0], "xxx") {

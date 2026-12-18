@@ -13,18 +13,19 @@ import (
 //	respond    which messages in a group are answered
 //	bots       which messages from other bots are answered
 //	steps      whether a reply lists the agent's tool calls, and whether the
-//	           list starts open
-//	reasoning  the same for the agent's reasoning
+//	           list closes when the run ends
+//	reasoning  whether a reply shows the agent's reasoning, and whether it
+//	           starts open
 //	footer     whether a finished reply says how long the run took and what
 //	           it used
 //	streaming  whether the platform types an answer out as it is written
 var Settings = map[string][]string{
 	"respond":   {"mention", "always", "never"},
 	"bots":      {"ignore", "mention"},
-	"steps":     {"open", "collapsed", "off"},
-	"reasoning": {"off", "collapsed", "open"},
+	"steps":     {"collapsed", "open", "off"},
+	"reasoning": {"collapsed", "open", "off"},
 	"footer":    {"off", "on"},
-	"streaming": {"off", "on"},
+	"streaming": {"on", "off"},
 }
 
 // Message is one incoming chat message.

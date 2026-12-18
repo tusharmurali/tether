@@ -86,10 +86,10 @@ private = []               # paths each sender gets a copy of their own of
 [chat]
 respond = "mention"        # in groups: mention, always, never
 bots = "ignore"            # other bots' messages: ignore, mention
-steps = "open"             # the tool calls: open, collapsed, off
-reasoning = "off"          # the reasoning: off, collapsed, open
+steps = "collapsed"        # the tool calls: collapsed (closed when the run ends), open, off
+reasoning = "collapsed"    # the reasoning: collapsed, open, off
 footer = "off"             # time and tokens used: off, on
-streaming = "off"          # Lark types the answer out: off, on
+streaming = "on"           # Lark types the answer out: on, off
 priority = "next"          # a message during a run: now, next, later
 ack = "OnIt"               # reaction added on receipt; "" for none
 update_interval = "300ms"  # least time between card updates
