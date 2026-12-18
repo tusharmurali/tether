@@ -524,6 +524,28 @@ func TestOnlySoManyIdleProcesses(t *testing.T) {
 	}
 }
 
+// Every message is answered once while idle processes are closed to make
+// room and started again for the next message.
+func TestEveryMessageIsAnsweredAsProcessesAreClosed(t *testing.T) {
+	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{MaxWarm: 1})
+	defer f.stop()
+
+	const chats, each = 4, 10
+	for n := range each {
+		for c := range chats {
+			f.chat.in <- chat.Message{ID: fmt.Sprint("m", c, "-", n), ChatID: fmt.Sprint("chat", c), Direct: true, Text: "hello"}
+		}
+	}
+	answered := map[string]bool{}
+	for n := 1; n <= chats*each; n++ {
+		v, to := f.chat.reply(t, n)
+		if v.Text() != "hi" || answered[to] {
+			t.Fatalf("reply %d = %q to %s", n, v.Text(), to)
+		}
+		answered[to] = true
+	}
+}
+
 func TestQuietConversationStartsFresh(t *testing.T) {
 	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{Rotate: 30 * time.Millisecond})
 	defer f.stop()
