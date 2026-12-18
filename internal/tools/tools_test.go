@@ -35,6 +35,9 @@ func (b *backend) Send(context.Context, string, string, string) (string, error) 
 func (b *backend) History(_ context.Context, _, chat string, count int) (string, error) {
 	return strings.TrimSpace(fmt.Sprint(count, " messages ", chat)), nil
 }
+func (b *backend) Attach(_ context.Context, _, path string) (string, error) {
+	return "Sent " + path, nil
+}
 func (b *backend) Quiet(string) (string, error) { return "", errors.New("someone is waiting") }
 func (b *backend) Permit(_ context.Context, token, tool string, input json.RawMessage) (bool, string) {
 	b.asked = append(b.asked, token+" "+tool+" "+string(input))
@@ -82,7 +85,7 @@ func text(res *mcp.CallToolResult) string { return res.Content[0].(*mcp.TextCont
 func TestTools(t *testing.T) {
 	b := &backend{}
 	session := connect(t, b)
-	if got := names(t, session); !slices.Equal(got, []string{"approve", "change_job", "list_jobs", "read_messages", "schedule_job", "stay_quiet"}) {
+	if got := names(t, session); !slices.Equal(got, []string{"approve", "change_job", "list_jobs", "read_messages", "schedule_job", "send_file", "stay_quiet"}) {
 		t.Errorf("tools = %v; the ones with nothing to reach are left out", got)
 	}
 
@@ -103,6 +106,12 @@ func TestTools(t *testing.T) {
 		Arguments: map[string]any{"chat": "ops", "count": 5}})
 	if err != nil || res.IsError || text(res) != "5 messages ops" {
 		t.Errorf("read_messages of another chat = %+v, %v", res, err)
+	}
+
+	res, err = session.CallTool(context.Background(), &mcp.CallToolParams{Name: "send_file",
+		Arguments: map[string]any{"path": "/work/chart.png"}})
+	if err != nil || res.IsError || text(res) != "Sent /work/chart.png" {
+		t.Errorf("send_file = %+v, %v", res, err)
 	}
 
 	// What goes wrong is told to the agent, which can then put it right.
@@ -134,7 +143,7 @@ func TestApprove(t *testing.T) {
 
 func TestToolsFollowWhatIsSetUp(t *testing.T) {
 	session := connect(t, &backend{chats: []string{"ops"}})
-	want := []string{"approve", "change_job", "list_jobs", "read_messages", "schedule_job", "send_message", "stay_quiet"}
+	want := []string{"approve", "change_job", "list_jobs", "read_messages", "schedule_job", "send_file", "send_message", "stay_quiet"}
 	if got := names(t, session); !slices.Equal(got, want) {
 		t.Errorf("tools = %v, want %v", got, want)
 	}

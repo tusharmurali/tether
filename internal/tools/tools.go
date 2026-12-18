@@ -24,6 +24,7 @@ type Backend interface {
 	ChangeJob(token, verb string, id int64) (string, error)
 	Send(ctx context.Context, token, chat, text string) (string, error)
 	History(ctx context.Context, token, chat string, count int) (string, error)
+	Attach(ctx context.Context, token, path string) (string, error)
 	Quiet(token string) (string, error)
 	// Permit asks whoever the agent is working for whether it may call a
 	// tool with the input given. If not, it says why.
@@ -99,6 +100,16 @@ func server(b Backend, token string) *mcp.Server {
 			in.Count = 20
 		}
 		return result(b.History(ctx, token, in.Chat, in.Count))
+	})
+	type file struct {
+		Path string `json:"path" jsonschema:"the file's absolute path"`
+	}
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "send_file",
+		Description: "Post a file from disk in this chat, such as a screenshot, a chart or a report. " +
+			"An image is shown in the chat. Your answer is posted by itself; say there what the file is.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in file) (*mcp.CallToolResult, any, error) {
+		return result(b.Attach(ctx, token, in.Path))
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "stay_quiet",

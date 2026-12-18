@@ -170,6 +170,9 @@ type Chat interface {
 	Reply(ctx context.Context, to Message, v View) (Reply, error)
 	// Send posts v in the chat with the given ID, as a message of its own.
 	Send(ctx context.Context, chatID string, v View) (Reply, error)
+	// Attach posts the file at path as a reply to a message, or in the
+	// message's chat if the message has no ID.
+	Attach(ctx context.Context, to Message, path string) error
 	// Detail looks up what a message refers to, saving attachments under
 	// dir. It returns what it could get: a part that fails is left empty.
 	Detail(ctx context.Context, m Message, dir string) Detail

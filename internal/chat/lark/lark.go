@@ -3,11 +3,16 @@
 package lark
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
+	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -93,24 +98,20 @@ func (c *Chat) Receive(ctx context.Context, handle func(chat.Message)) error {
 }
 
 func (c *Chat) Reply(ctx context.Context, to chat.Message, v chat.View) (chat.Reply, error) {
-	r := &reply{c: c, send: func(content string) error {
-		resp, err := c.api.Im.Message.Reply(ctx, larkim.NewReplyMessageReqBuilder().MessageId(to.ID).
-			Body(larkim.NewReplyMessageReqBodyBuilder().MsgType("interactive").Content(content).Build()).Build())
-		if err != nil {
-			return err
-		}
-		if !resp.Success() {
-			return fmt.Errorf("reply: code %d: %s", resp.Code, resp.Msg)
-		}
-		return nil
-	}}
+	r := &reply{c: c, send: func(content string) error { return c.post(ctx, to, "interactive", content) }}
 	return r, r.Update(ctx, v)
 }
 
 func (c *Chat) Send(ctx context.Context, chatID string, v chat.View) (chat.Reply, error) {
-	r := &reply{c: c, send: func(content string) error {
+	return c.Reply(ctx, chat.Message{ChatID: chatID}, v)
+}
+
+// post sends a message as a reply to another, or in that one's chat if it
+// has no ID.
+func (c *Chat) post(ctx context.Context, to chat.Message, msgType, content string) error {
+	if to.ID == "" {
 		resp, err := c.api.Im.Message.Create(ctx, larkim.NewCreateMessageReqBuilder().ReceiveIdType("chat_id").
-			Body(larkim.NewCreateMessageReqBodyBuilder().ReceiveId(chatID).MsgType("interactive").Content(content).Build()).Build())
+			Body(larkim.NewCreateMessageReqBodyBuilder().ReceiveId(to.ChatID).MsgType(msgType).Content(content).Build()).Build())
 		if err != nil {
 			return err
 		}
@@ -118,8 +119,61 @@ func (c *Chat) Send(ctx context.Context, chatID string, v chat.View) (chat.Reply
 			return fmt.Errorf("send: code %d: %s", resp.Code, resp.Msg)
 		}
 		return nil
-	}}
-	return r, r.Update(ctx, v)
+	}
+	resp, err := c.api.Im.Message.Reply(ctx, larkim.NewReplyMessageReqBuilder().MessageId(to.ID).
+		Body(larkim.NewReplyMessageReqBodyBuilder().MsgType(msgType).Content(content).Build()).Build())
+	if err != nil {
+		return err
+	}
+	if !resp.Success() {
+		return fmt.Errorf("reply: code %d: %s", resp.Code, resp.Msg)
+	}
+	return nil
+}
+
+// fileTypes are the kinds of file Lark knows, by extension. The rest are
+// uploaded as a stream of bytes.
+var fileTypes = map[string]string{
+	".opus": "opus", ".mp4": "mp4", ".pdf": "pdf",
+	".doc": "doc", ".docx": "doc", ".xls": "xls", ".xlsx": "xls", ".ppt": "ppt", ".pptx": "ppt",
+}
+
+// Attach uploads the file and posts it: as an image if it is one, so that
+// the chat shows it, and as a file otherwise.
+func (c *Chat) Attach(ctx context.Context, to chat.Message, path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	head := make([]byte, 512) // what DetectContentType reads
+	n, _ := io.ReadFull(f, head)
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	if strings.HasPrefix(http.DetectContentType(head[:n]), "image/") {
+		resp, err := c.api.Im.Image.Create(ctx, larkim.NewCreateImageReqBuilder().
+			Body(larkim.NewCreateImageReqBodyBuilder().ImageType("message").Image(f).Build()).Build())
+		if err != nil {
+			return err
+		}
+		if !resp.Success() {
+			return fmt.Errorf("upload image: code %d: %s", resp.Code, resp.Msg)
+		}
+		content, _ := json.Marshal(map[string]string{"image_key": str(resp.Data.ImageKey)})
+		return c.post(ctx, to, "image", string(content))
+	}
+	resp, err := c.api.Im.File.Create(ctx, larkim.NewCreateFileReqBuilder().
+		Body(larkim.NewCreateFileReqBodyBuilder().FileType(cmp.Or(fileTypes[strings.ToLower(filepath.Ext(path))], "stream")).
+			FileName(filepath.Base(path)).File(f).Build()).Build())
+	if err != nil {
+		return err
+	}
+	if !resp.Success() {
+		return fmt.Errorf("upload file: code %d: %s", resp.Code, resp.Msg)
+	}
+	content, _ := json.Marshal(map[string]string{"file_key": str(resp.Data.FileKey)})
+	return c.post(ctx, to, "file", string(content))
 }
 
 func (c *Chat) React(ctx context.Context, id, emoji string) error {

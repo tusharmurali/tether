@@ -8,7 +8,10 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -151,7 +154,7 @@ func (f *fakeLark) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"code":230099,"msg":"refused"}`)
 		return
 	}
-	fmt.Fprintf(w, `{"code":0,"msg":"ok","data":{"message_id":"om_%d","card_id":"card"}}`, len(f.calls))
+	fmt.Fprintf(w, `{"code":0,"msg":"ok","data":{"message_id":"om_%d","card_id":"card","image_key":"img_1","file_key":"file_1"}}`, len(f.calls))
 }
 
 // taken returns the calls made since the last time it was asked, and the
@@ -251,5 +254,35 @@ func TestLongAnswerTakesSeveralCards(t *testing.T) {
 	}
 	if calls, _ := f.taken(); len(calls) != 3 {
 		t.Errorf("a finished answer: %q", calls)
+	}
+}
+
+func TestAttach(t *testing.T) {
+	c, f := withFakeLark(t)
+	dir := t.TempDir()
+	png, pdf := filepath.Join(dir, "chart.png"), filepath.Join(dir, "report.pdf")
+	os.WriteFile(png, []byte("\x89PNG\r\n\x1a\n and the rest"), 0o600)
+	os.WriteFile(pdf, []byte("%PDF-1.7"), 0o600)
+
+	// An image is posted as one, under the message given.
+	if err := c.Attach(context.Background(), chat.Message{ID: "om_q", ChatID: "oc_1"}, png); err != nil {
+		t.Fatal(err)
+	}
+	calls, body := f.taken()
+	if want := []string{"POST /im/v1/images", "POST /im/v1/messages/om_q/reply"}; !slices.Equal(calls, want) ||
+		body["msg_type"] != "image" || body["content"] != `{"image_key":"img_1"}` {
+		t.Errorf("an image: %q, %v", calls, body)
+	}
+	// Anything else is posted as a file; with no message to go under, in the chat.
+	if err := c.Attach(context.Background(), chat.Message{ChatID: "oc_1"}, pdf); err != nil {
+		t.Fatal(err)
+	}
+	calls, body = f.taken()
+	if want := []string{"POST /im/v1/files", "POST /im/v1/messages"}; !slices.Equal(calls, want) ||
+		body["msg_type"] != "file" || body["content"] != `{"file_key":"file_1"}` || body["receive_id"] != "oc_1" {
+		t.Errorf("a file: %q, %v", calls, body)
+	}
+	if err := c.Attach(context.Background(), chat.Message{ChatID: "oc_1"}, filepath.Join(dir, "missing")); err == nil {
+		t.Error("a missing file was sent")
 	}
 }

@@ -36,6 +36,14 @@ type fakeChat struct {
 	first         map[string]chat.View // each card as it was first posted
 	detail        chat.Detail          // what Detail returns
 	detailed      []chat.Message       // what Detail was asked about
+	attached      []string             // what Attach posted: the message replied to, then the path
+}
+
+func (c *fakeChat) Attach(_ context.Context, to chat.Message, path string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.attached = append(c.attached, to.ID+" "+path)
+	return nil
 }
 
 func (c *fakeChat) Detail(_ context.Context, m chat.Message, _ string) chat.Detail {
@@ -1046,6 +1054,48 @@ func TestStopControl(t *testing.T) {
 	f.chat.in <- chat.Message{ID: "card1", ChatID: "chat", SenderID: "ou_ana", Stop: v.Stop}
 	if v, _ := f.chat.reply(t, 1); v.State != chat.Stopped || v.Text() != "working" {
 		t.Errorf("after the stop control was pressed, the reply = %+v", v)
+	}
+}
+
+func TestAttach(t *testing.T) {
+	// Resolved, since the bridge compares where paths really lead.
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	private := filepath.Join(dir, "logins")
+	for path, content := range map[string]string{"chart.png": "png", "logins/token": "secret"} {
+		os.MkdirAll(filepath.Dir(filepath.Join(dir, path)), 0o700)
+		os.WriteFile(filepath.Join(dir, path), []byte(content), 0o600)
+	}
+	os.Symlink(filepath.Join(private, "token"), filepath.Join(dir, "link"))
+	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{ToolsURL: "http://tools", Dir: dir,
+		Private: []string{private}, PrivateDir: filepath.Join(dir, "copies")})
+	defer f.stop()
+
+	f.chat.in <- direct("m1", "long")
+	f.chat.await(t, 1, func(v chat.View) bool { return v.Text() == "working" })
+	token := f.token(t, 0)
+	// The file goes under the message being answered; a path may be relative
+	// to where the agent works.
+	for _, path := range []string{filepath.Join(dir, "chart.png"), "chart.png"} {
+		if out, err := f.m.Attach(f.ctx, token, path); err != nil || out != "Sent." {
+			t.Errorf("attach %s = %q, %v", path, out, err)
+		}
+	}
+	// At a private path the bridge would find the real file, not the sender's.
+	for _, path := range []string{filepath.Join(private, "token"), "link", "missing"} {
+		if _, err := f.m.Attach(f.ctx, token, path); err == nil {
+			t.Errorf("%s was sent", path)
+		}
+	}
+	if _, err := f.m.Attach(f.ctx, "not-a-token", "chart.png"); err == nil {
+		t.Error("a file was sent without a running agent's token")
+	}
+	f.chat.mu.Lock()
+	defer f.chat.mu.Unlock()
+	if want := "m1 " + filepath.Join(dir, "chart.png"); !slices.Equal(f.chat.attached, []string{want, want}) {
+		t.Errorf("attached = %q", f.chat.attached)
 	}
 }
 

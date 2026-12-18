@@ -14,6 +14,7 @@ It keeps one agent process running per conversation. A second message goes to a 
 - Access lists say who the bot answers. On Linux with bubblewrap, each sender can have private paths, so a sender's agent sees only that sender's logins.
 - Idle processes are closed and resumed on the next message. Stuck and dead runs are stopped and reported. Messages survive a restart.
 - Images, files, audio and video sent to the bot are saved for the agent to open. A message that replies to another, or forwards others, reaches the agent with what it refers to, and with who sent it and in which chat.
+- The agent can post a file or an image from disk in the chat.
 - A long answer continues across several cards.
 - It works with a Claude subscription login or `ANTHROPIC_API_KEY`, because it runs the `claude` command as you would.
 
@@ -27,7 +28,7 @@ go install github.com/tusharmurali/tether/cmd/tether@latest
 
 ## Set up
 
-1. Create a bot app in the Lark or Feishu developer console. Give it the bot feature, permission to read and send messages and to create and update cards, and subscribe it to the message received event and the card action callback over the long connection.
+1. Create a bot app in the Lark or Feishu developer console. Give it the bot feature, permission to read and send messages, to upload images and files and to create and update cards, and subscribe it to the message received event and the card action callback over the long connection.
 2. Save its app secret in a file only you can read.
 3. Write `~/.config/tether/config.toml`:
 
@@ -141,6 +142,7 @@ The bridge gives each agent process an MCP server with these tools, limited to t
 |---|---|
 | `schedule_job`, `list_jobs`, `change_job` | always |
 | `read_messages` (the chat's or thread's latest messages, or those of a chat `chat.reach` lists) | always |
+| `send_file` (a file or an image from disk, posted where the answer goes; not one under a path in `agent.private`) | always |
 | `stay_quiet` (a job's or webhook's run posts nothing) | always |
 | `send_message` | `chat.reach` lists a chat |
 

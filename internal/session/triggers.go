@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -64,6 +65,31 @@ func (m *Manager) Send(ctx context.Context, token, target, text string) (string,
 		return "", err
 	}
 	if _, err := m.chat.Send(ctx, id, chat.Say(text)); err != nil {
+		return "", err
+	}
+	return "Sent.", nil
+}
+
+// Attach posts a file from disk for a running agent, where its answer goes.
+func (m *Manager) Attach(ctx context.Context, token, path string) (string, error) {
+	origin, err := m.origin(token)
+	if err != nil {
+		return "", err
+	}
+	cfg := m.cfg()
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(cfg.Dir, path)
+	}
+	// The bridge sees the real file at a private path, not the sender's copy.
+	if path, err = filepath.EvalSymlinks(path); err != nil {
+		return "", err
+	}
+	for _, private := range append([]string{cfg.PrivateDir}, cfg.Private...) {
+		if real, err := filepath.EvalSymlinks(private); err == nil && (path == real || strings.HasPrefix(path, real+string(filepath.Separator))) {
+			return "", errors.New("a file under a private path cannot be sent")
+		}
+	}
+	if err := m.chat.Attach(ctx, origin, path); err != nil {
 		return "", err
 	}
 	return "Sent.", nil
