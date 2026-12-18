@@ -321,6 +321,12 @@ func TestAnswerAndWarmSession(t *testing.T) {
 	if v.Usage != (chat.Usage{InputTokens: 10, OutputTokens: 2}) || v.Took <= 0 {
 		t.Errorf("usage = %+v, took %v", v.Usage, v.Took)
 	}
+	f.chat.mu.Lock()
+	first := f.chat.first["card1"]
+	f.chat.mu.Unlock()
+	if first.Empty() {
+		t.Errorf("reply 1 was posted with nothing to show: %+v", first)
+	}
 
 	f.chat.in <- direct("m2", "hello")
 	if v, to := f.chat.reply(t, 2); v.Text() != "hi" || to != "m2" {
@@ -938,7 +944,7 @@ func TestSetChangesWhatARunShows(t *testing.T) {
 	if v := say("6", "t", "hello"); len(of(v, chat.Thought)) != 1 || v.Items[0] != (chat.Item{Kind: chat.Thought, Text: "let me look"}) || v.Settings["reasoning"] != "collapsed" {
 		t.Errorf("reasoning: %+v", v)
 	}
-	if v := say("7", "", "/set"); v.Text() != "bots: ignore\nfooter: \nnarration: \nreasoning: off\nrespond: mention\nsteps: off\nstreaming:" {
+	if v := say("7", "", "/set"); v.Text() != "bots: ignore\nfooter: \nnarration: \nreasoning: off\nrespond: mention\nsteps: off\nstop: \nstreaming:" {
 		t.Errorf("list: %q", v.Text())
 	}
 	if v := say("8", "", "/set steps loud"); !strings.HasPrefix(v.Text(), "Usage: /set") {

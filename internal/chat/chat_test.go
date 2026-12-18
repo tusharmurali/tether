@@ -22,3 +22,23 @@ func TestAnswer(t *testing.T) {
 		}
 	}
 }
+
+func TestEmpty(t *testing.T) {
+	off := map[string]string{"steps": "off"}
+	for name, c := range map[string]struct {
+		view  View
+		empty bool
+	}{
+		"nothing":             {View{}, true},
+		"nothing written":     {View{Items: []Item{{}}}, true},
+		"writing":             {View{Items: []Item{{Text: "a"}}}, false},
+		"reasoning":           {View{Settings: off, Items: []Item{{Kind: Thought, Text: "hm"}}}, false},
+		"a call":              {View{Items: []Item{{Kind: Tool}}}, false},
+		"a call, steps off":   {View{Settings: off, Items: []Item{{Kind: Tool}}}, true},
+		"writing after calls": {View{Settings: off, Items: []Item{{Kind: Tool}, {Text: "a"}}}, false},
+	} {
+		if empty := c.view.Empty(); empty != c.empty {
+			t.Errorf("%s: empty = %v, want %v", name, empty, c.empty)
+		}
+	}
+}

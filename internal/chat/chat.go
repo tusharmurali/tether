@@ -21,14 +21,16 @@ import (
 //	footer     whether a finished reply says how long the run took and what
 //	           it used
 //	streaming  whether the platform types an answer out as it is written
+//	stop       whether a running reply offers a stop control
 var Settings = map[string][]string{
 	"respond":   {"mention", "always", "never"},
 	"bots":      {"ignore", "mention"},
-	"steps":     {"off", "collapsed", "open"},
+	"steps":     {"collapsed", "open", "off"},
 	"narration": {"steps", "answer"},
 	"reasoning": {"collapsed", "open", "off"},
 	"footer":    {"off", "on"},
 	"streaming": {"on", "off"},
+	"stop":      {"button", "off"},
 }
 
 // Message is one incoming chat message.
@@ -110,11 +112,12 @@ type Item struct {
 	Kind Kind
 	Text string // the writing, or a tool call's input
 	// The rest describe a tool call.
-	ID     string // names the call
-	Tool   string // the tool's name
-	Done   bool   // the call has returned
-	Failed bool   // and it returned an error
-	Result string // what it returned
+	ID      string // names the call
+	Tool    string // the tool's name
+	Purpose string // what the agent says the call is for, if it says
+	Done    bool   // the call has returned
+	Failed  bool   // and it returned an error
+	Result  string // what it returned
 }
 
 // Usage is what a run used, as the agent reckons it.
@@ -145,6 +148,16 @@ type View struct {
 // Say returns a finished reply of plain text.
 func Say(text string) View {
 	return View{State: Done, Items: []Item{{Text: text}}}
+}
+
+// Empty reports whether there is nothing of the run to show yet.
+func (v View) Empty() bool {
+	for _, item := range v.Items {
+		if item.Kind == Tool && v.Settings["steps"] != "off" || item.Kind != Tool && item.Text != "" {
+			return false
+		}
+	}
+	return true
 }
 
 // Answer returns where in Items the answer starts. What the agent wrote

@@ -85,8 +85,11 @@ func TestCard(t *testing.T) {
 		streaming bool
 		want      []string
 	}{
-		"nothing yet":                {chat.View{Stop: "chat", Settings: on}, true, []string{"markdown: Thinking…", "button: Stop"}},
-		"nothing yet, not streaming": {chat.View{Stop: "chat"}, false, []string{"markdown: Thinking…", "button: Stop"}},
+		"nothing yet":                {chat.View{Stop: "chat", Settings: on}, true, []string{"markdown: ", "button: Stop"}},
+		"nothing yet, not streaming": {chat.View{Stop: "chat"}, false, []string{"button: Stop"}},
+		"a step that says what it is for": {chat.View{Items: []chat.Item{{Kind: chat.Tool, Tool: "Bash", Purpose: "List the files", Text: `{"command":"ls"}`}}}, false, []string{
+			"panel 1 step (open true): • Bash List the files"}},
+		"nothing yet, stop off": {chat.View{Stop: "chat", Settings: map[string]string{"stop": "off"}}, false, nil},
 		"under way": {chat.View{Stop: "chat", Settings: on, Items: items}, true, []string{
 			"panel Reasoning (open false): They want a list.",
 			"panel 3 steps (open true): Looking.\n✓ Bash {\"command\":\"ls\"}\n✗ Read {\"file_path\":\"" + strings.Repeat("a", 66) + "…\n• Grep {}",
@@ -112,7 +115,7 @@ func TestCard(t *testing.T) {
 		"failed":                 {chat.View{State: chat.Failed, Items: items[1:2], Note: "The run failed: x"}, false, []string{"markdown: Looking.", "div: The run failed: x"}},
 		"a question": {chat.View{Items: []chat.Item{{Text: "May I use `Bash`?"}}, Note: `{"command":"ls"}`, Ask: "q1"}, false,
 			[]string{"markdown: May I use `Bash`?", `div: {"command":"ls"}`, "button: Allow", "button: Deny"}},
-		"not streaming": {chat.View{Settings: map[string]string{"streaming": "off"}}, false, []string{"markdown: Thinking…"}},
+		"not streaming": {chat.View{Settings: map[string]string{"streaming": "off"}}, false, nil},
 	} {
 		if streaming, got := elements(t, c.view); streaming != c.streaming || !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: streaming %v, elements:\n%q\nwant\n%q", name, streaming, got, c.want)
@@ -126,7 +129,7 @@ func TestCard(t *testing.T) {
 			chat.Item{Kind: chat.Thought, Text: strings.Repeat("x", 999)})
 	}
 	_, got := elements(t, chat.View{Items: long})
-	if len(got) != 3 || !strings.HasPrefix(got[1], "panel 25 steps (open true): 5 earlier\n✓ T5 \n") || !strings.HasSuffix(got[1], "✓ T24 ") {
+	if len(got) != 2 || !strings.HasPrefix(got[1], "panel 25 steps (open true): 5 earlier\n✓ T5 \n") || !strings.HasSuffix(got[1], "✓ T24 ") {
 		t.Errorf("a long run's steps = %q", got)
 	}
 	if n := len(got[0]); n < maxThoughtBytes || n > maxThoughtBytes+100 || !strings.HasSuffix(got[0], "xxx") {

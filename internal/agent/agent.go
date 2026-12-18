@@ -44,11 +44,13 @@ type Event struct {
 	Tool      string
 	ToolID    string
 	ToolInput json.RawMessage
-	SessionID string
-	Commands  []string // Started: the commands the agent takes, named without their slash
-	Err       string
-	Answered  []string // TurnEnd: IDs of the messages this turn answered
-	Usage     Usage    // TurnEnd: what the turn used
+	// ToolPurpose is what the agent says a call is for, if it says.
+	ToolPurpose string
+	SessionID   string
+	Commands    []string // Started: the commands the agent takes, named without their slash
+	Err         string
+	Answered    []string // TurnEnd: IDs of the messages this turn answered
+	Usage       Usage    // TurnEnd: what the turn used
 }
 
 // Usage is what a turn used.

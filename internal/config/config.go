@@ -119,12 +119,15 @@ type Settings struct {
 	// Streaming is whether Lark types an answer out as it is written: "on"
 	// or "off".
 	Streaming string `toml:"streaming"`
+	// Stop is whether a running reply has a button that stops the run:
+	// "button" or "off". The /stop command does so either way.
+	Stop string `toml:"stop"`
 }
 
 // Map returns the value of each of chat.Settings, by name.
 func (s Settings) Map() map[string]string {
 	return map[string]string{"respond": s.Respond, "bots": s.Bots, "steps": s.Steps,
-		"narration": s.Narration, "reasoning": s.Reasoning, "footer": s.Footer, "streaming": s.Streaming}
+		"narration": s.Narration, "reasoning": s.Reasoning, "footer": s.Footer, "streaming": s.Streaming, "stop": s.Stop}
 }
 
 // HTTP is the listener for webhooks. It is off unless Listen is set.
@@ -179,7 +182,7 @@ func Default() Config {
 	return Config{
 		Agent: Agent{Command: "claude", Dir: "~"},
 		Chat: Chat{Priority: "next", Ack: "Typing", UpdateInterval: 300 * time.Millisecond,
-			Settings: Settings{Respond: "mention", Bots: "ignore", Steps: "off", Narration: "steps", Reasoning: "collapsed", Footer: "off", Streaming: "on"}},
+			Settings: Settings{Respond: "mention", Bots: "ignore", Steps: "collapsed", Narration: "steps", Reasoning: "collapsed", Footer: "off", Streaming: "on", Stop: "button"}},
 		Session: Session{Idle: 30 * time.Minute, MaxWarm: 8},
 		Run:     Run{Drain: 5 * time.Minute},
 		State:   "~/.local/state/tether",

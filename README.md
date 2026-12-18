@@ -86,11 +86,12 @@ private = []               # paths each sender gets a copy of their own of
 [chat]
 respond = "mention"        # in groups: mention, always, never
 bots = "ignore"            # other bots' messages: ignore, mention
-steps = "off"              # the tool calls: off, collapsed (closed when the run ends), open
+steps = "collapsed"        # the tool calls: collapsed (closed when the run ends), open, off
 narration = "steps"        # what is written before a tool call: steps (listed with them), answer
 reasoning = "collapsed"    # the reasoning: collapsed, open, off
 footer = "off"             # time and tokens used: off, on
 streaming = "on"           # Lark types the answer out: on, off
+stop = "button"            # a Stop button on a running reply: button, off
 priority = "next"          # a message during a run: now, next, later
 ack = "Typing"             # reaction on a message while it is answered; "" for none
 update_interval = "300ms"  # least time between card updates
@@ -127,9 +128,11 @@ A webhook request is signed the way GitHub signs its own: the header `X-Hub-Sign
 
 ## How a reply looks
 
-The settings `steps`, `narration`, `reasoning`, `footer` and `streaming` can be set for every chat in `[chat]`, for one chat in `[chats.<id>]`, and from a chat or a thread with `/set`.
+The settings `steps`, `narration`, `reasoning`, `footer`, `streaming` and `stop` can be set for every chat in `[chat]`, for one chat in `[chats.<id>]`, and from a chat or a thread with `/set`.
 
 The answer is what the agent writes after its last tool call. What it wrote before a call is shown while that call runs, and is then listed with the steps. With `narration = "answer"` all of it stays in the answer.
+
+A step names the tool and what the agent says the call is for. When it does not say, the step shows the call's input.
 
 `reasoning` shows what the agent reports of its reasoning. Claude Code reports it only when its own settings have `"showThinkingSummaries": true`, and some models report none.
 

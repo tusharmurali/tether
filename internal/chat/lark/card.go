@@ -42,9 +42,7 @@ func answer(v chat.View, text string) string {
 	case v.Note != "":
 	case v.State == chat.Stopped:
 		end = "Stopped."
-	case text != "":
-	case v.State == chat.Running:
-		end = "Thinking…"
+	case text != "" || v.State == chat.Running:
 	default:
 		end = "Done."
 	}
@@ -85,7 +83,7 @@ func card(v chat.View, answer string) string {
 			case item.Done:
 				mark = "✓"
 			}
-			steps = append(steps, mark+" "+item.Tool+" "+cut(item.Text, 80))
+			steps = append(steps, mark+" "+item.Tool+" "+cut(cmp.Or(item.Purpose, item.Text), 80))
 		}
 	}
 	var elements []map[string]any
@@ -103,7 +101,7 @@ func card(v chat.View, answer string) string {
 		elements = append(elements, panel(count, v.Settings["steps"] == "open" || v.State == chat.Running, map[string]any{
 			"tag": "div", "text": map[string]any{"tag": "plain_text", "text_size": "notation", "content": strings.Join(steps, "\n")}}))
 	}
-	if answer != "" {
+	if answer != "" || streams(v) { // streaming writes to it
 		elements = append(elements, map[string]any{"tag": "markdown", "element_id": "answer", "content": answer})
 	}
 	if v.Note != "" { // not Markdown
@@ -119,7 +117,7 @@ func card(v chat.View, answer string) string {
 		}
 		elements = append(elements, map[string]any{"tag": "markdown", "text_size": "notation", "content": strings.Join(footer, " · ")})
 	}
-	if v.State == chat.Running && v.Stop != "" {
+	if v.State == chat.Running && v.Stop != "" && v.Settings["stop"] != "off" {
 		elements = append(elements, button("Stop", "default", map[string]any{"stop": v.Stop}))
 	}
 	if v.Ask != "" {
@@ -132,17 +130,14 @@ func card(v chat.View, answer string) string {
 		}
 		elements = append(elements, map[string]any{"tag": "column_set", "columns": columns})
 	}
+	config := map[string]any{"streaming_mode": streams(v)}
+	if !streams(v) { // Lark says in the list of chats that a streaming card is being written
+		config["summary"] = map[string]any{"content": cut(cmp.Or(answer, v.Note), 100)}
+	}
 	var b strings.Builder
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false) // a card is not a web page, and escapes count toward its size
-	enc.Encode(map[string]any{
-		"schema": "2.0",
-		"config": map[string]any{
-			"streaming_mode": streams(v),
-			"summary":        map[string]any{"content": cut(cmp.Or(answer, v.Note), 100)}, // shown in the list of chats
-		},
-		"body": map[string]any{"elements": elements},
-	})
+	enc.Encode(map[string]any{"schema": "2.0", "config": config, "body": map[string]any{"elements": elements}})
 	return strings.TrimSuffix(b.String(), "\n")
 }
 

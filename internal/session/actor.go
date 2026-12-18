@@ -227,10 +227,6 @@ func (a *actor) send(ctx context.Context, req request, text string) {
 	a.heard = time.Now()
 	a.pending = append(a.pending, sent{m.ID, req, a.heard, a.react(ctx, req)})
 	a.m.busy(a, req)
-	if a.turn == nil {
-		a.begin(ctx) // the reply is posted now, so that the answer only has to fill it in
-		a.show()
-	}
 	if err := a.m.store.Start(req.ID); err != nil {
 		a.m.log.Error("start request", "id", req.ID, "err", err)
 	}
@@ -279,9 +275,6 @@ func (a *actor) start(ctx context.Context, from string, opts agent.Options) (age
 
 func (a *actor) event(ctx context.Context, ev agent.Event) {
 	a.heard = time.Now()
-	if a.turn != nil && a.turn.first.IsZero() {
-		a.turn.first = a.heard
-	}
 	switch ev.Kind {
 	case agent.Started:
 		a.sessionID, a.commands = ev.SessionID, ev.Commands
@@ -300,7 +293,7 @@ func (a *actor) event(ctx context.Context, ev agent.Event) {
 	case agent.ToolUse:
 		t := a.begin(ctx)
 		t.stepped = true
-		t.view.Items = append(t.view.Items, chat.Item{Kind: chat.Tool, ID: ev.ToolID, Tool: ev.Tool, Text: bounded(string(ev.ToolInput))})
+		t.view.Items = append(t.view.Items, chat.Item{Kind: chat.Tool, ID: ev.ToolID, Tool: ev.Tool, Purpose: ev.ToolPurpose, Text: bounded(string(ev.ToolInput))})
 		a.show()
 	case agent.ToolResult:
 		t := a.begin(ctx)
@@ -399,7 +392,7 @@ func (a *actor) cool() {
 // begin returns the reply for the current turn, starting one if needed.
 func (a *actor) begin(ctx context.Context) *turn {
 	if a.turn == nil {
-		t := &turn{views: make(chan chat.View, 1), asked: time.Now()}
+		t := &turn{views: make(chan chat.View, 1), asked: time.Now(), first: a.heard}
 		req := a.last
 		if len(a.pending) > 0 {
 			req, t.asked = a.pending[0].req, a.pending[0].at
@@ -413,10 +406,11 @@ func (a *actor) begin(ctx context.Context) *turn {
 }
 
 // show hands the current reply to its poster, in place of a view the poster
-// has not taken yet.
+// has not taken yet. A reply is first shown when the run has something to
+// show, and one nobody asked for when the run has ended.
 func (a *actor) show() {
 	t := a.turn
-	if t.late && t.view.State == chat.Running {
+	if t.view.State == chat.Running && (t.late || t.view.Empty()) {
 		return
 	}
 	select {
