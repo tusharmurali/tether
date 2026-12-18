@@ -50,7 +50,7 @@ tether run
 
 A run that a job or webhook starts posts once, when it ends, so a chat is not pinged for work in progress.
 
-To run it as a service on Linux, copy `systemd/tether@.service` to `/etc/systemd/system/` and enable it for the user that owns the config: `systemctl enable --now tether@bot`. `systemctl reload` rereads the config file without stopping any run. A stop waits for running turns to finish. To cap memory, set `MemoryMax` on the unit: an agent that outgrows it is killed alone.
+To run it as a service on Linux, copy `systemd/tether@.service` to `/etc/systemd/system/` and enable it for the user that owns the config: `systemctl enable --now tether@bot`. `systemctl reload` rereads the config file without stopping any run. A stop waits for running turns to finish, for as long as `run.drain`. The unit gives it 330 seconds (`TimeoutStopSec`), which fits the default drain of 5 minutes: raise both together. To cap memory, set `MemoryMax` on the unit: an agent that outgrows it is killed alone.
 
 ## In a chat
 
