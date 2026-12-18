@@ -91,7 +91,7 @@ reasoning = "collapsed"    # the reasoning: collapsed, open, off
 footer = "off"             # time and tokens used: off, on
 streaming = "on"           # Lark types the answer out: on, off
 priority = "next"          # a message during a run: now, next, later
-ack = "OnIt"               # reaction added on receipt; "" for none
+ack = "Typing"             # reaction on a message while it is answered; "" for none
 update_interval = "300ms"  # least time between card updates
 reach = []                 # other chats the agent may read and post in
 

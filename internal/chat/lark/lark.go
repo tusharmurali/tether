@@ -178,17 +178,28 @@ func (c *Chat) Attach(ctx context.Context, to chat.Message, path string) error {
 	return c.post(ctx, to, "file", string(content))
 }
 
-func (c *Chat) React(ctx context.Context, id, emoji string) error {
+func (c *Chat) React(ctx context.Context, id, emoji string) (func(context.Context) error, error) {
 	resp, err := c.api.Im.MessageReaction.Create(ctx, larkim.NewCreateMessageReactionReqBuilder().MessageId(id).
 		Body(larkim.NewCreateMessageReactionReqBodyBuilder().
 			ReactionType(larkim.NewEmojiBuilder().EmojiType(emoji).Build()).Build()).Build())
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !resp.Success() {
-		return fmt.Errorf("react: code %d: %s", resp.Code, resp.Msg)
+		return nil, fmt.Errorf("react: code %d: %s", resp.Code, resp.Msg)
 	}
-	return nil
+	reaction := *resp.Data.ReactionId
+	return func(ctx context.Context) error {
+		resp, err := c.api.Im.MessageReaction.Delete(ctx, larkim.NewDeleteMessageReactionReqBuilder().
+			MessageId(id).ReactionId(reaction).Build())
+		if err != nil {
+			return err
+		}
+		if !resp.Success() {
+			return fmt.Errorf("remove reaction: code %d: %s", resp.Code, resp.Msg)
+		}
+		return nil
+	}, nil
 }
 
 // pressed converts the press of one of a card's buttons.

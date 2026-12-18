@@ -174,7 +174,7 @@ type Run struct {
 func Default() Config {
 	return Config{
 		Agent: Agent{Command: "claude", Dir: "~"},
-		Chat: Chat{Priority: "next", Ack: "OnIt", UpdateInterval: 300 * time.Millisecond,
+		Chat: Chat{Priority: "next", Ack: "Typing", UpdateInterval: 300 * time.Millisecond,
 			Settings: Settings{Respond: "mention", Bots: "ignore", Steps: "collapsed", Reasoning: "collapsed", Footer: "off", Streaming: "on"}},
 		Session: Session{Idle: 30 * time.Minute, MaxWarm: 8},
 		Run:     Run{Drain: 5 * time.Minute},

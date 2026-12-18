@@ -180,6 +180,7 @@ type Chat interface {
 	// History returns up to n of the latest messages of a chat, or of one
 	// thread of it, oldest first.
 	History(ctx context.Context, chatID, threadID string, n int) ([]Quote, error)
-	// React adds an emoji reaction to a message.
-	React(ctx context.Context, id, emoji string) error
+	// React adds an emoji reaction to a message and returns what takes it
+	// off again.
+	React(ctx context.Context, id, emoji string) (remove func(context.Context) error, err error)
 }

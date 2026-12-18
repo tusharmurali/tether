@@ -26,7 +26,7 @@ type Config struct {
 	Dir            string         // the agent's working directory
 	Dirs           []string       // more directories the agent may work in
 	Priority       agent.Priority // how a message sent during a running turn is delivered
-	Ack            string         // emoji added to a message when it is taken; empty for none
+	Ack            string         // emoji on a message while it is being answered; empty for none
 	UpdateInterval time.Duration  // least time between two updates of one reply
 	Idle           time.Duration  // an idle agent process is closed after this long
 	MaxWarm        int            // most idle agent processes kept; the longest idle is closed first

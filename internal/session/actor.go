@@ -19,6 +19,8 @@ type sent struct {
 	id  string // the ID the agent knows it by
 	req request
 	at  time.Time
+	// clear takes off the reaction the message was given.
+	clear func()
 }
 
 // turn is the reply being built for the agent's current turn.
@@ -223,7 +225,7 @@ func (a *actor) send(ctx context.Context, req request, text string) {
 		a.m.log.Error("send to agent", "scope", a.scope, "err", err)
 	}
 	a.heard = time.Now()
-	a.pending = append(a.pending, sent{m.ID, req, a.heard})
+	a.pending = append(a.pending, sent{m.ID, req, a.heard, a.react(ctx, req)})
 	a.m.busy(a, req)
 	if a.turn == nil {
 		a.begin(ctx) // the reply is posted now, so that the answer only has to fill it in
@@ -232,10 +234,31 @@ func (a *actor) send(ctx context.Context, req request, text string) {
 	if err := a.m.store.Start(req.ID); err != nil {
 		a.m.log.Error("start request", "id", req.ID, "err", err)
 	}
-	if a.m.cfg().Ack != "" && !req.Unasked {
+}
+
+// react marks a message as being worked on, without waiting for the chat. It
+// returns what takes the mark off, which does not wait either.
+func (a *actor) react(ctx context.Context, req request) (clear func()) {
+	emoji := a.m.cfg().Ack
+	if emoji == "" || req.Unasked {
+		return func() {}
+	}
+	reacted := make(chan func(context.Context) error, 1)
+	go func() {
+		remove, err := a.m.chat.React(ctx, req.Msg.ID, emoji)
+		if err != nil {
+			a.m.log.Warn("react", "id", req.ID, "err", err)
+		}
+		reacted <- remove
+	}()
+	return func() {
 		go func() {
-			if err := a.m.chat.React(ctx, req.Msg.ID, a.m.cfg().Ack); err != nil {
-				a.m.log.Warn("react", "id", req.ID, "err", err)
+			remove := <-reacted
+			if remove == nil {
+				return
+			}
+			if err := remove(ctx); err != nil {
+				a.m.log.Warn("remove reaction", "id", req.ID, "err", err)
 			}
 		}()
 	}
@@ -349,6 +372,7 @@ func (a *actor) close(ctx context.Context, state chat.State, why string) {
 	}
 	a.cool()
 	for _, p := range a.pending {
+		p.clear()
 		a.m.finish(p.req)
 	}
 	a.pending, a.stopping = nil, false
@@ -427,6 +451,7 @@ func (a *actor) answered(ctx context.Context, ids []string) {
 	var left []sent
 	for _, p := range a.pending {
 		if len(ids) == 0 || slices.Contains(ids, p.id) {
+			p.clear()
 			a.m.finish(p.req)
 		} else {
 			left = append(left, p)

@@ -37,6 +37,7 @@ type fakeChat struct {
 	detail        chat.Detail          // what Detail returns
 	detailed      []chat.Message       // what Detail was asked about
 	attached      []string             // what Attach posted: the message replied to, then the path
+	reactions     []string             // "+emoji message" when one is added, "-emoji message" when removed
 }
 
 func (c *fakeChat) Attach(_ context.Context, to chat.Message, path string) error {
@@ -114,7 +115,31 @@ func (r fakeReply) Update(_ context.Context, v chat.View) error {
 	return nil
 }
 
-func (c *fakeChat) React(context.Context, string, string) error { return nil }
+func (c *fakeChat) React(_ context.Context, id, emoji string) (func(context.Context) error, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.reactions = append(c.reactions, "+"+emoji+" "+id)
+	return func(context.Context) error {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.reactions = append(c.reactions, "-"+emoji+" "+id)
+		return nil
+	}, nil
+}
+
+// reacted waits for n reactions to have been added or removed and returns
+// them all.
+func (c *fakeChat) reacted(t testing.TB, n int) []string {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		c.mu.Lock()
+		got := slices.Clone(c.reactions)
+		c.mu.Unlock()
+		if len(got) >= n || time.Now().After(deadline) {
+			return got
+		}
+	}
+}
 
 // reply waits for the n-th reply (from 1) to reach a final state and returns it.
 func (c *fakeChat) reply(t testing.TB, n int) (chat.View, string) {
@@ -357,6 +382,26 @@ func TestStop(t *testing.T) {
 	f.chat.reply(t, 3)
 	if n := len(f.agent.started()); n != 1 {
 		t.Errorf("agent started %d times, want 1", n)
+	}
+}
+
+func TestReactionLastsAsLongAsTheWork(t *testing.T) {
+	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{Ack: "Typing"})
+	defer f.stop()
+
+	f.chat.in <- direct("m1", "long")
+	if got := f.chat.reacted(t, 1); !slices.Equal(got, []string{"+Typing m1"}) {
+		t.Fatalf("while working, reactions = %v", got)
+	}
+	f.chat.in <- direct("m2", "/stop") // a command is not work
+	f.chat.reply(t, 1)
+	if got := f.chat.reacted(t, 2); !slices.Equal(got, []string{"+Typing m1", "-Typing m1"}) {
+		t.Errorf("once stopped, reactions = %v", got)
+	}
+	f.chat.in <- direct("m3", "hello")
+	f.chat.reply(t, 2)
+	if got := f.chat.reacted(t, 4); !slices.Equal(got, []string{"+Typing m1", "-Typing m1", "+Typing m3", "-Typing m3"}) {
+		t.Errorf("once answered, reactions = %v", got)
 	}
 }
 
