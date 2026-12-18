@@ -60,12 +60,7 @@ func Handler(hooks []Webhook, w Waker) http.Handler {
 			http.Error(rw, "missing or wrong signature", http.StatusUnauthorized)
 			return
 		}
-		// The sender's name for the event, so that one sent twice is run once.
-		delivery := r.Header.Get("X-GitHub-Delivery")
-		if delivery == "" {
-			delivery = uuid.NewString()
-		}
-		if err := w.Wake("hook-"+h.Name+"-"+delivery, h.Chat, "hook-"+h.Name, h.Prompt+"\n\n"+string(body), h.Fresh); err != nil {
+		if err := w.Wake("hook-"+h.Name+"-"+uuid.NewString(), h.Chat, "hook-"+h.Name, h.Prompt+"\n\n"+string(body), h.Fresh); err != nil {
 			http.Error(rw, err.Error(), http.StatusServiceUnavailable)
 			return
 		}

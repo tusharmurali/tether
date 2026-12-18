@@ -122,7 +122,7 @@ secret_file = "~/.config/tether/ci-secret"
 prompt = "CI sent this event:"
 ```
 
-A webhook request is signed the way GitHub signs its own: the header `X-Hub-Signature-256: sha256=<hex>` holds the HMAC-SHA256 of the body under the secret. A request that repeats an `X-GitHub-Delivery` value is run once.
+A webhook request is signed the way GitHub signs its own: the header `X-Hub-Signature-256: sha256=<hex>` holds the HMAC-SHA256 of the body under the secret.
 
 ## How a reply looks
 
