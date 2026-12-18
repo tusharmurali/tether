@@ -80,19 +80,6 @@ func (m *Manager) reach(origin chat.Message, target string) (string, error) {
 	return id, nil
 }
 
-// Worktree returns the path of a worktree of a repository for a running
-// agent: its conversation's own.
-func (m *Manager) Worktree(ctx context.Context, token, repo string) (string, error) {
-	origin, err := m.origin(token)
-	if err != nil {
-		return "", err
-	}
-	if m.cfg().Lease == nil {
-		return "", errors.New("the bridge has no repositories set up")
-	}
-	return m.cfg().Lease(ctx, origin.Scope(), repo)
-}
-
 // History returns the latest messages of a running agent's chat or thread,
 // or of another chat the bridge's owner listed, one per line, oldest first.
 func (m *Manager) History(ctx context.Context, token, target string, count int) (string, error) {
@@ -141,9 +128,8 @@ func (m *Manager) muted(a *actor) bool {
 }
 
 // Offers says what the agents' tools can reach: the time zone schedules are
-// read in, the chats an agent may read and post in besides its own, and the
-// repositories it may get a worktree of.
-func (m *Manager) Offers() (zone string, chats, repos []string) {
+// read in, and the chats an agent may read and post in besides its own.
+func (m *Manager) Offers() (zone string, chats []string) {
 	cfg := m.cfg()
 	for _, id := range cfg.Reach {
 		if name := cfg.Chats[id].Name; name != "" {
@@ -151,5 +137,5 @@ func (m *Manager) Offers() (zone string, chats, repos []string) {
 		}
 		chats = append(chats, id)
 	}
-	return cfg.Location.String(), chats, cfg.Repos
+	return cfg.Location.String(), chats
 }

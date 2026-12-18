@@ -28,10 +28,6 @@ type Config struct {
 	HTTP  HTTP                    `toml:"http"`
 	// Webhook is keyed by name: lower-case letters, digits, - and _.
 	Webhook map[string]Webhook `toml:"webhook"`
-	// Repo lists git repositories, by name, that an agent can get a
-	// worktree of its own of, ready to work in.
-	Repo      map[string]Repo `toml:"repo"`
-	Worktrees Worktrees       `toml:"worktrees"`
 	// State is the directory for the bridge's database and lock file.
 	State string `toml:"state"`
 	// Timezone is the zone job times are read and shown in, such as
@@ -140,30 +136,6 @@ type Webhook struct {
 	Fresh      bool   `toml:"fresh"`       // each run starts without the chat's history
 }
 
-// Repo is a git repository agents work in. Each conversation that asks gets
-// its own worktree of it.
-type Repo struct {
-	Path string `toml:"path"`
-	// Base is what a worktree starts at. The default is "origin/HEAD".
-	Base string `toml:"base"`
-	// Prepare is a shell command run in each new worktree, such as the
-	// install of its dependencies.
-	Prepare string `toml:"prepare"`
-	// Spare is how many worktrees are kept prepared ahead of need. With
-	// none, a worktree is made and prepared when it is asked for.
-	Spare int `toml:"spare"`
-}
-
-type Worktrees struct {
-	// Dir is where worktrees are made. The default is inside State.
-	Dir string `toml:"dir"`
-	// Keep is how long a worktree outlives its conversation's last use. One
-	// with uncommitted changes is never removed. Zero keeps them all.
-	Keep time.Duration `toml:"keep"`
-	// MinFreeGB stops spares being made while the disk has less free.
-	MinFreeGB int `toml:"min_free_gb"`
-}
-
 // ChatID resolves a chat given by ID or name.
 func (c Config) ChatID(ref string) string {
 	for id, chat := range c.Chats {
@@ -203,10 +175,9 @@ func Default() Config {
 		Agent: Agent{Command: "claude", Dir: "~"},
 		Chat: Chat{Priority: "next", Ack: "OnIt", UpdateInterval: 300 * time.Millisecond,
 			Settings: Settings{Respond: "mention", Bots: "ignore", Steps: "open", Reasoning: "off", Footer: "off", Streaming: "off"}},
-		Session:   Session{Idle: 30 * time.Minute, MaxWarm: 8},
-		Run:       Run{Drain: 5 * time.Minute},
-		Worktrees: Worktrees{Keep: 72 * time.Hour},
-		State:     "~/.local/state/tether",
+		Session: Session{Idle: 30 * time.Minute, MaxWarm: 8},
+		Run:     Run{Drain: 5 * time.Minute},
+		State:   "~/.local/state/tether",
 	}
 }
 
@@ -220,22 +191,10 @@ func Load(path string) (Config, error) {
 	if unknown := meta.Undecoded(); len(unknown) > 0 {
 		return c, fmt.Errorf("%s: unknown setting %q", path, unknown[0].String())
 	}
-	for _, p := range []*string{&c.Lark.AppSecretFile, &c.Agent.Dir, &c.State, &c.Worktrees.Dir} {
+	for _, p := range []*string{&c.Lark.AppSecretFile, &c.Agent.Dir, &c.State} {
 		if *p, err = expand(*p); err != nil {
 			return c, err
 		}
-	}
-	if c.Worktrees.Dir == "" {
-		c.Worktrees.Dir = filepath.Join(c.State, "worktrees")
-	}
-	for n, repo := range c.Repo {
-		if repo.Path, err = expand(repo.Path); err != nil {
-			return c, err
-		}
-		if repo.Base == "" {
-			repo.Base = "origin/HEAD"
-		}
-		c.Repo[n] = repo
 	}
 	for i := range c.Agent.Private {
 		if c.Agent.Private[i], err = expand(c.Agent.Private[i]); err != nil {
@@ -300,16 +259,6 @@ func (c Config) check() error {
 			return fmt.Errorf("webhook.%s needs http.listen to be set", n)
 		case hook.Chat == "" || hook.SecretFile == "" || hook.Prompt == "":
 			return fmt.Errorf("webhook.%s needs chat, secret_file and prompt", n)
-		}
-	}
-	for n, repo := range c.Repo {
-		switch {
-		case !name.MatchString(n):
-			return fmt.Errorf("repo name %q may hold only lower-case letters, digits, - and _", n)
-		case !filepath.IsAbs(repo.Path):
-			return fmt.Errorf("repo.%s.path must be set, to an absolute path", n)
-		case repo.Spare < 0:
-			return fmt.Errorf("repo.%s.spare is negative", n)
 		}
 	}
 	return nil

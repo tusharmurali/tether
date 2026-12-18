@@ -7,14 +7,12 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
-	"maps"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"slices"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -29,7 +27,6 @@ import (
 	"github.com/tusharmurali/tether/internal/store"
 	"github.com/tusharmurali/tether/internal/tools"
 	"github.com/tusharmurali/tether/internal/trigger"
-	"github.com/tusharmurali/tether/internal/workspace"
 )
 
 const usage = `usage:
@@ -106,20 +103,9 @@ func run(args []string) error {
 	}
 	toolsURL := "http://" + toolsListener.Addr().String()
 
-	var lease func(ctx context.Context, scope, repo string) (string, error)
-	if len(cfg.Repo) > 0 {
-		var repos []workspace.Repo
-		for name, r := range cfg.Repo {
-			repos = append(repos, workspace.Repo{Name: name, Path: r.Path, Base: r.Base, Prepare: r.Prepare, Spare: r.Spare})
-		}
-		pool := workspace.New(workspace.Options{Dir: cfg.Worktrees.Dir, Repos: repos, Keep: cfg.Worktrees.Keep,
-			MinFree: uint64(cfg.Worktrees.MinFreeGB) << 30}, st, log)
-		lease = pool.Lease
-		go pool.Run(ctx)
-	}
 	m := session.NewManager(bot,
 		&claude.Agent{Command: cfg.Agent.Command, Args: cfg.Agent.Args, Stderr: os.Stderr},
-		st, sessionConfig(cfg, toolsURL, lease), log)
+		st, sessionConfig(cfg, toolsURL), log)
 
 	serve := func(srv *http.Server, listen func() error) {
 		srv.ReadHeaderTimeout = 10 * time.Second
@@ -145,7 +131,7 @@ func run(args []string) error {
 	}
 
 	// A hangup signal rereads the config file. What is set up once at the
-	// start stays as it was: [lark], [http], [repo], [worktrees], state and
+	// start stays as it was: [lark], [http], state and
 	// the agent's command.
 	hangups := make(chan os.Signal, 1)
 	signal.Notify(hangups, syscall.SIGHUP)
@@ -160,7 +146,7 @@ func run(args []string) error {
 				log.Error("the config file was not reloaded", "err", err)
 				continue
 			}
-			m.Reload(sessionConfig(next, toolsURL, lease))
+			m.Reload(sessionConfig(next, toolsURL))
 			handle := trigger.Handler(hooks, m)
 			webhook.Store(&handle)
 			log.Info("the config file was reloaded")
@@ -222,9 +208,8 @@ func webhooks(cfg config.Config) ([]trigger.Webhook, error) {
 	return hooks, nil
 }
 
-// sessionConfig is the part of the settings that conversations follow. lease
-// hands out worktrees; it is nil where no repository is set up.
-func sessionConfig(cfg config.Config, toolsURL string, lease func(ctx context.Context, scope, repo string) (string, error)) session.Config {
+// sessionConfig is the part of the settings that conversations follow.
+func sessionConfig(cfg config.Config, toolsURL string) session.Config {
 	sc := session.Config{
 		Dir:            cfg.Agent.Dir,
 		Priority:       agent.Priority(cfg.Chat.Priority),
@@ -252,11 +237,6 @@ func sessionConfig(cfg config.Config, toolsURL string, lease func(ctx context.Co
 	}
 	for _, ref := range cfg.Chat.Reach {
 		sc.Reach = append(sc.Reach, cfg.ChatID(ref))
-	}
-	if lease != nil {
-		sc.Lease = lease
-		sc.Repos = slices.Sorted(maps.Keys(cfg.Repo))
-		sc.Dirs = append(sc.Dirs, cfg.Worktrees.Dir)
 	}
 	return sc
 }

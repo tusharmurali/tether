@@ -49,6 +49,8 @@ CREATE TABLE settings (
 	value TEXT NOT NULL,
 	PRIMARY KEY (scope, key)
 ) STRICT;
+`, `
+DROP TABLE worktrees;
 `}
 
 // Store is the database. It is safe for concurrent use.
@@ -243,91 +245,6 @@ func changed(res sql.Result, err error) (bool, error) {
 	}
 	n, err := res.RowsAffected()
 	return n == 1, err
-}
-
-// Worktree is a git worktree the bridge made.
-type Worktree struct {
-	Path  string
-	Repo  string // the name of the repository it belongs to
-	Scope string // the conversation it is leased to, or "" for a spare
-}
-
-// AddWorktree records a worktree that is not yet ready.
-func (s *Store) AddWorktree(w Worktree) error {
-	_, err := s.db.Exec(`INSERT INTO worktrees (path, repo, scope, ready, used_at) VALUES (?, ?, nullif(?, ''), 0, ?)`,
-		w.Path, w.Repo, w.Scope, time.Now().UnixMilli())
-	return err
-}
-
-func (s *Store) ReadyWorktree(path string) error {
-	_, err := s.db.Exec(`UPDATE worktrees SET ready = 1 WHERE path = ?`, path)
-	return err
-}
-
-func (s *Store) DeleteWorktree(path string) error {
-	_, err := s.db.Exec(`DELETE FROM worktrees WHERE path = ?`, path)
-	return err
-}
-
-// SpareWorktrees counts a repository's worktrees that no conversation has.
-func (s *Store) SpareWorktrees(repo string) (n int, err error) {
-	err = s.db.QueryRow(`SELECT count(*) FROM worktrees WHERE repo = ? AND scope IS NULL`, repo).Scan(&n)
-	return n, err
-}
-
-// LeaseWorktree returns the worktree of a repository that a conversation
-// has, noting that it was used now. If it has none it is given a ready spare,
-// and fresh is true. The path is "" if there is no spare either.
-func (s *Store) LeaseWorktree(scope, repo string) (path string, fresh bool, err error) {
-	tx, err := s.db.Begin()
-	if err != nil {
-		return "", false, err
-	}
-	defer tx.Rollback()
-	now := time.Now().UnixMilli()
-	err = tx.QueryRow(`UPDATE worktrees SET used_at = ? WHERE scope = ? AND repo = ? AND ready = 1 RETURNING path`,
-		now, scope, repo).Scan(&path)
-	if fresh = errors.Is(err, sql.ErrNoRows); fresh {
-		err = tx.QueryRow(`UPDATE worktrees SET scope = ?, used_at = ? WHERE path =
-			(SELECT path FROM worktrees WHERE repo = ? AND scope IS NULL AND ready = 1 LIMIT 1) RETURNING path`,
-			scope, now, repo).Scan(&path)
-	}
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, err
-	}
-	return path, fresh, tx.Commit()
-}
-
-// UnreadyWorktrees lists the worktrees whose preparation never finished.
-func (s *Store) UnreadyWorktrees() ([]Worktree, error) {
-	return s.worktrees(`SELECT path, repo, coalesce(scope, '') FROM worktrees WHERE ready = 0`)
-}
-
-// StaleWorktrees lists the leased worktrees that have not been used since
-// the given time, by a lease or by their conversation.
-func (s *Store) StaleWorktrees(since time.Time) ([]Worktree, error) {
-	return s.worktrees(`SELECT w.path, w.repo, w.scope FROM worktrees w LEFT JOIN sessions s ON s.scope = w.scope
-		WHERE w.scope IS NOT NULL AND max(w.used_at, coalesce(s.used_at, 0)) < ?`, since.UnixMilli())
-}
-
-func (s *Store) worktrees(query string, args ...any) ([]Worktree, error) {
-	rows, err := s.db.Query(query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Worktree
-	for rows.Next() {
-		var w Worktree
-		if err := rows.Scan(&w.Path, &w.Repo, &w.Scope); err != nil {
-			return nil, err
-		}
-		out = append(out, w)
-	}
-	return out, rows.Err()
 }
 
 // SetSetting saves a setting's value for a scope. An empty value removes it.

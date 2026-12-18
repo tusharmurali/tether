@@ -47,10 +47,6 @@ type Config struct {
 	// conversation's process is replaced when someone else speaks in it.
 	Private    []string
 	PrivateDir string
-	// Lease returns the path of a conversation's own worktree of a
-	// repository; see package workspace. Nil where no repository is set up.
-	Lease func(ctx context.Context, scope, repo string) (string, error)
-	Repos []string // the names of the repositories Lease knows
 
 	Settings map[string]string // the general value of each of Settings
 	Chats    map[string]Chat   // what single chats have of their own, by chat ID

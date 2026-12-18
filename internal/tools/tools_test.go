@@ -15,11 +15,11 @@ import (
 
 // backend records what it was asked.
 type backend struct {
-	chats, repos []string
-	asked        []string
+	chats []string
+	asked []string
 }
 
-func (b *backend) Offers() (string, []string, []string) { return "UTC", b.chats, b.repos }
+func (b *backend) Offers() (string, []string) { return "UTC", b.chats }
 func (b *backend) AddJob(token, schedule, prompt string, fresh bool) (string, error) {
 	b.asked = append(b.asked, token+" "+schedule+" "+prompt)
 	return "Added #1", nil
@@ -31,7 +31,6 @@ func (b *backend) ChangeJob(string, string, int64) (string, error) {
 func (b *backend) Send(context.Context, string, string, string) (string, error) {
 	return "Sent.", nil
 }
-func (b *backend) Worktree(context.Context, string, string) (string, error) { return "/w", nil }
 func (b *backend) History(_ context.Context, _, chat string, count int) (string, error) {
 	return strings.TrimSpace(fmt.Sprint(count, " messages ", chat)), nil
 }
@@ -110,8 +109,8 @@ func TestTools(t *testing.T) {
 }
 
 func TestToolsFollowWhatIsSetUp(t *testing.T) {
-	session := connect(t, &backend{chats: []string{"ops"}, repos: []string{"app"}})
-	want := []string{"change_job", "get_worktree", "list_jobs", "read_messages", "schedule_job", "send_message", "stay_quiet"}
+	session := connect(t, &backend{chats: []string{"ops"}})
+	want := []string{"change_job", "list_jobs", "read_messages", "schedule_job", "send_message", "stay_quiet"}
 	if got := names(t, session); !slices.Equal(got, want) {
 		t.Errorf("tools = %v, want %v", got, want)
 	}

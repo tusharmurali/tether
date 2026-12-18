@@ -10,7 +10,6 @@ It keeps one agent process running per conversation. A second message goes to a 
 - The reply card appears when the message arrives and fills in as the agent works, with a Stop button while it runs. Each chat or thread chooses what it shows: the tool calls, the reasoning, a footer with the time and tokens used, and whether Lark types the answer out.
 - The agent can schedule jobs for itself: a reminder, a follow-up or a recurring check.
 - A signed HTTP request to a webhook starts a run in a chat.
-- Each conversation can get its own git worktree of a repository, prepared ahead of time, so a code task starts with dependencies installed.
 - Access lists say who the bot answers. On Linux with bubblewrap, each sender can have private paths, so a sender's agent sees only that sender's logins.
 - Idle processes are closed and resumed on the next message. Stuck and dead runs are stopped and reported. Messages survive a restart.
 - Images, files, audio and video sent to the bot are saved for the agent to open. A message that replies to another, or forwards others, reaches the agent with what it refers to, and with who sent it and in which chat.
@@ -119,17 +118,6 @@ listen = "127.0.0.1:8787"  # for webhooks; off unless set
 chat = "ops"
 secret_file = "~/.config/tether/ci-secret"
 prompt = "CI sent this event:"
-
-[repo.app]
-path = "~/src/app"
-base = "origin/HEAD"
-prepare = "npm ci"         # run in each new worktree
-spare = 1                  # worktrees kept ready ahead of need
-
-[worktrees]
-dir = ""                   # inside state by default
-keep = "72h"               # removed this long after last use, unless it has uncommitted changes
-min_free_gb = 0            # no spare is made below this much free disk
 ```
 
 A webhook request is signed the way GitHub signs its own: the header `X-Hub-Signature-256: sha256=<hex>` holds the HMAC-SHA256 of the body under the secret. A request that repeats an `X-GitHub-Delivery` value is run once.
@@ -150,7 +138,6 @@ The bridge gives each agent process an MCP server with these tools, limited to t
 | `read_messages` (the chat's or thread's latest messages, or those of a chat `chat.reach` lists) | always |
 | `stay_quiet` (a job's or webhook's run posts nothing) | always |
 | `send_message` | `chat.reach` lists a chat |
-| `get_worktree` | a `[repo.*]` is set |
 
 ## Limits
 

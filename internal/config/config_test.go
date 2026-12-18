@@ -79,31 +79,6 @@ func TestAccessAndPrivatePaths(t *testing.T) {
 	}
 }
 
-func TestRepos(t *testing.T) {
-	home, _ := os.UserHomeDir()
-	const lark = "[lark]\napp_id = \"a\"\napp_secret_file = \"s\"\n"
-	c, err := Load(write(t, "state = \"/var/tether\"\n"+lark+"[repo.app]\npath = \"~/code/app\"\nprepare = \"make deps\"\nspare = 2\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := Repo{Path: filepath.Join(home, "code/app"), Base: "origin/HEAD", Prepare: "make deps", Spare: 2}
-	if c.Repo["app"] != want {
-		t.Errorf("repo = %+v", c.Repo["app"])
-	}
-	if c.Worktrees.Dir != "/var/tether/worktrees" || time.Duration(c.Worktrees.Keep) != 72*time.Hour {
-		t.Errorf("worktrees = %+v", c.Worktrees)
-	}
-	for body, want := range map[string]string{
-		"[repo.app]\nprepare = \"x\"\n":           "path",
-		"[repo.App]\npath = \"/r\"\n":             "lower-case",
-		"[repo.app]\npath = \"/r\"\nspare = -1\n": "negative",
-	} {
-		if _, err := Load(write(t, lark+body)); err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("%q: %v", body, err)
-		}
-	}
-}
-
 func TestDisplay(t *testing.T) {
 	const lark = "[lark]\napp_id = \"a\"\napp_secret_file = \"s\"\n"
 	c, err := Load(write(t, lark+"[chat]\nsteps = \"off\"\n[chats.oc_1]\nreasoning = \"open\"\n"))

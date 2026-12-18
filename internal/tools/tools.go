@@ -16,15 +16,12 @@ import (
 // returns text for the agent.
 type Backend interface {
 	// Offers says what the tools can reach: the time zone schedules are read
-	// in, the chats an agent may read and post in besides its own, and the
-	// repositories it may get a
-	// worktree of.
-	Offers() (zone string, chats, repos []string)
+	// in, and the chats an agent may read and post in besides its own.
+	Offers() (zone string, chats []string)
 	AddJob(token, schedule, prompt string, fresh bool) (string, error)
 	ListJobs(token string) (string, error)
 	ChangeJob(token, verb string, id int64) (string, error)
 	Send(ctx context.Context, token, chat, text string) (string, error)
-	Worktree(ctx context.Context, token, repo string) (string, error)
 	History(ctx context.Context, token, chat string, count int) (string, error)
 	Quiet(token string) (string, error)
 }
@@ -49,7 +46,7 @@ func result(text string, err error) (*mcp.CallToolResult, any, error) {
 }
 
 func server(b Backend, token string) *mcp.Server {
-	zone, chats, repos := b.Offers()
+	zone, chats := b.Offers()
 	s := mcp.NewServer(&mcp.Implementation{Name: "tether"}, nil)
 
 	type schedule struct {
@@ -116,20 +113,6 @@ func server(b Backend, token string) *mcp.Server {
 			Description: "Post a message in another chat. Your answer is always posted in this chat by itself." + others,
 		}, func(ctx context.Context, _ *mcp.CallToolRequest, in message) (*mcp.CallToolResult, any, error) {
 			return result(b.Send(ctx, token, in.Chat, in.Text))
-		})
-	}
-	if len(repos) > 0 {
-		type checkout struct {
-			Repo string `json:"repo" jsonschema:"the repository's name"`
-		}
-		mcp.AddTool(s, &mcp.Tool{
-			Name: "get_worktree",
-			Description: "Get the folder to work on a repository in. Call this before any work on one of these repositories, " +
-				"instead of looking for it on disk: " + strings.Join(repos, ", ") + ". " +
-				"The folder is a git worktree that is this conversation's own, up to date, with dependencies already installed; " +
-				"calling again returns the same folder. Work there on a branch you create, and commit what should last.",
-		}, func(ctx context.Context, _ *mcp.CallToolRequest, in checkout) (*mcp.CallToolResult, any, error) {
-			return result(b.Worktree(ctx, token, in.Repo))
 		})
 	}
 	return s

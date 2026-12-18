@@ -73,10 +73,6 @@ func doctor(args []string) error {
 		_, err := exec.LookPath("bwrap")
 		check("bubblewrap, for agent.private", err)
 	}
-	for name, repo := range cfg.Repo {
-		_, err := command("git", "-C", repo.Path, "rev-parse", "--verify", "--quiet", repo.Base+"^{commit}")
-		check(fmt.Sprintf("repo %s: %s at %s", name, repo.Base, repo.Path), err)
-	}
 	if unlock, err := lock(cfg.State); err == nil {
 		unlock()
 		fmt.Println("note  the bridge is not running")
