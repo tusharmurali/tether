@@ -227,7 +227,7 @@ func (a *actor) send(ctx context.Context, req request, text string) {
 	}
 	a.heard = time.Now()
 	a.pending = append(a.pending, sent{m.ID, req, a.heard, a.react(ctx, req)})
-	a.m.busy(a, req)
+	a.m.busy(a, a.pending[0].req)
 	if err := a.m.store.Start(req.ID); err != nil {
 		a.m.log.Error("start request", "id", req.ID, "err", err)
 	}
@@ -456,7 +456,9 @@ func (a *actor) answered(ctx context.Context, ids []string) {
 		}
 	}
 	a.pending = left
-	if len(left) == 0 {
+	if len(left) > 0 {
+		a.m.busy(a, left[0].req)
+	} else {
 		a.quiet = time.Now()
 		a.saveSession() // stamps the session as just used
 		a.m.rest(a)

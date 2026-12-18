@@ -291,8 +291,9 @@ func (m *Manager) rest(a *actor) {
 	}
 }
 
-// busy notes that a's agent process is working, for the request given.
-// Whatever the process asks of the bridge meanwhile is on that request's behalf.
+// busy notes that a's agent process is working, for the request given: the
+// oldest one not yet answered, which the reply goes under. Whatever the
+// process asks of the bridge meanwhile is on that request's behalf.
 func (m *Manager) busy(a *actor, req request) {
 	m.mu.Lock()
 	delete(m.idle, a)

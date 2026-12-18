@@ -1279,6 +1279,28 @@ func TestPermit(t *testing.T) {
 }
 
 // A run nobody asked for has nobody to answer, so it is not asked.
+func TestPermitAsksWhoeverTheReplyIsFor(t *testing.T) {
+	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{ToolsURL: "http://tools"})
+	defer f.stop()
+
+	first, second := direct("m1", "long"), direct("m2", "and this")
+	first.SenderID, second.SenderID = "ou_ana", "ou_ben"
+	f.chat.in <- first
+	f.chat.await(t, 1, func(v chat.View) bool { return v.Text() == "working" })
+	f.chat.in <- second // joins the run, whose reply stays under the first
+	eventually(t, "the second message reaches the agent", func() bool { return len(f.agent.session(0).sent()) == 2 })
+
+	go f.m.Permit(f.ctx, f.token(t, 0), "Bash", json.RawMessage(`{}`))
+	v, to := f.chat.await(t, 2, func(v chat.View) bool { return v.Ask != "" })
+	if to != "m1" {
+		t.Errorf("the question went under %s", to)
+	}
+	f.chat.in <- chat.Message{ID: "card", ChatID: "chat", SenderID: "ou_ana", Answer: v.Ask, Allow: true}
+	if v, _ := f.chat.reply(t, 2); v.Text() != "May I use `Bash`? Allowed." {
+		t.Errorf("the answered question = %+v", v)
+	}
+}
+
 func TestPermitInARunNobodyAskedFor(t *testing.T) {
 	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{ToolsURL: "http://tools"})
 	defer f.stop()
