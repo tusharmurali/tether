@@ -15,8 +15,7 @@ Choose what most people would build: the popular, documented, idiomatic way, the
 ## When the rules pull apart
 
 1. What the protocol gives beats logic of our own, even when our own would look better.
-2. When precedent is the question, large projects outweigh small ones.
-3. No single project is the standard. With the precedent known, decide as you would with a fresh mind.
+2. No single project is the standard. With the precedent known, decide as you would with a fresh mind.
 
 ## Before proposing a commit
 
