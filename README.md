@@ -132,8 +132,6 @@ The settings `steps`, `narration`, `reasoning`, `footer`, `streaming` and `stop`
 
 The answer is what the agent writes after its last tool call. What it wrote before a call is shown while that call runs, and is then listed with the steps. With `narration = "answer"` all of it stays in the answer.
 
-A step names the tool and what the agent says the call is for. When it does not say, the step shows the call's input.
-
 `reasoning` shows what the agent reports of its reasoning. Claude Code reports it only when its own settings have `"showThinkingSummaries": true`, and some models report none.
 
 ## Permission to use a tool

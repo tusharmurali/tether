@@ -87,9 +87,7 @@ func TestCard(t *testing.T) {
 	}{
 		"nothing yet":                {chat.View{Stop: "chat", Settings: on}, true, []string{"markdown: ", "button: Stop"}},
 		"nothing yet, not streaming": {chat.View{Stop: "chat"}, false, []string{"button: Stop"}},
-		"a step that says what it is for": {chat.View{Items: []chat.Item{{Kind: chat.Tool, Tool: "Bash", Purpose: "List the files", Text: `{"command":"ls"}`}}}, false, []string{
-			"panel 1 step (open true): • Bash List the files"}},
-		"nothing yet, stop off": {chat.View{Stop: "chat", Settings: map[string]string{"stop": "off"}}, false, nil},
+		"nothing yet, stop off":      {chat.View{Stop: "chat", Settings: map[string]string{"stop": "off"}}, false, nil},
 		"under way": {chat.View{Stop: "chat", Settings: on, Items: items}, true, []string{
 			"panel Reasoning (open false): They want a list.",
 			"panel 3 steps (open true): Looking.\n✓ Bash {\"command\":\"ls\"}\n✗ Read {\"file_path\":\"" + strings.Repeat("a", 66) + "…\n• Grep {}",

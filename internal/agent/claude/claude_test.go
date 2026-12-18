@@ -28,8 +28,6 @@ func TestParse(t *testing.T) {
 			nil},
 		{"tool use", `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"ls"}}]}}`,
 			[]agent.Event{{Kind: agent.ToolUse, Tool: "Bash", ToolID: "toolu_1", ToolInput: json.RawMessage(`{"command":"ls"}`)}}},
-		{"tool use that says what it is for", `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"ls","description":"List the files"}}]}}`,
-			[]agent.Event{{Kind: agent.ToolUse, Tool: "Bash", ToolID: "toolu_1", ToolInput: json.RawMessage(`{"command":"ls","description":"List the files"}`), ToolPurpose: "List the files"}}},
 		{"tool calls made together", `{"type":"assistant","message":{"content":[{"type":"text","text":"Both."},{"type":"tool_use","id":"toolu_1","name":"Read","input":{}},{"type":"tool_use","id":"toolu_2","name":"Grep","input":{}}]}}`,
 			[]agent.Event{{Kind: agent.ToolUse, Tool: "Read", ToolID: "toolu_1", ToolInput: json.RawMessage(`{}`)},
 				{Kind: agent.ToolUse, Tool: "Grep", ToolID: "toolu_2", ToolInput: json.RawMessage(`{}`)}}},

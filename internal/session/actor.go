@@ -293,7 +293,7 @@ func (a *actor) event(ctx context.Context, ev agent.Event) {
 	case agent.ToolUse:
 		t := a.begin(ctx)
 		t.stepped = true
-		t.view.Items = append(t.view.Items, chat.Item{Kind: chat.Tool, ID: ev.ToolID, Tool: ev.Tool, Purpose: ev.ToolPurpose, Text: bounded(string(ev.ToolInput))})
+		t.view.Items = append(t.view.Items, chat.Item{Kind: chat.Tool, ID: ev.ToolID, Tool: ev.Tool, Text: bounded(string(ev.ToolInput))})
 		a.show()
 	case agent.ToolResult:
 		t := a.begin(ctx)

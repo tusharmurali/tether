@@ -83,7 +83,7 @@ func card(v chat.View, answer string) string {
 			case item.Done:
 				mark = "✓"
 			}
-			steps = append(steps, mark+" "+item.Tool+" "+cut(cmp.Or(item.Purpose, item.Text), 80))
+			steps = append(steps, mark+" "+item.Tool+" "+cut(item.Text, 80))
 		}
 	}
 	var elements []map[string]any

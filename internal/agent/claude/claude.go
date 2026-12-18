@@ -316,10 +316,7 @@ func parse(b []byte) []agent.Event {
 		var evs []agent.Event
 		for _, c := range blocks(l.Message.Content) {
 			if c.Type == "tool_use" {
-				// Claude Code's tools that take a description have the model say there what the call is for.
-				var in struct{ Description string }
-				json.Unmarshal(c.Input, &in)
-				evs = append(evs, agent.Event{Kind: agent.ToolUse, Tool: c.Name, ToolID: c.ID, ToolInput: c.Input, ToolPurpose: in.Description})
+				evs = append(evs, agent.Event{Kind: agent.ToolUse, Tool: c.Name, ToolID: c.ID, ToolInput: c.Input})
 			}
 		}
 		return evs
