@@ -105,16 +105,14 @@ func run(args []string) error {
 		&claude.Agent{Command: cfg.Agent.Command, Args: cfg.Agent.Args, Stderr: os.Stderr},
 		st, sessionConfig(cfg, toolsURL), log)
 
+	var servers []*http.Server
 	serve := func(srv *http.Server, listen func() error) {
 		srv.ReadHeaderTimeout = 10 * time.Second
+		servers = append(servers, srv)
 		go func() {
 			if err := listen(); !errors.Is(err, http.ErrServerClosed) {
 				log.Error("http listener", "addr", srv.Addr, "err", err)
 			}
-		}()
-		go func() {
-			<-ctx.Done()
-			srv.Close()
 		}()
 	}
 	toolsServer := &http.Server{Handler: tools.Handler(m)}
@@ -165,7 +163,14 @@ func run(args []string) error {
 		stop()
 	}()
 	log.Info("tether is running", "app", cfg.Lark.AppID)
-	return m.Run(ctx)
+	err = m.Run(ctx)
+	// Requests being answered get a moment to end.
+	ending, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, srv := range servers {
+		srv.Shutdown(ending)
+	}
+	return err
 }
 
 // configPath reads a command's --config flag.
