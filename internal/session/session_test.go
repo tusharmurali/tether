@@ -442,13 +442,26 @@ func TestQuietConversationStartsFresh(t *testing.T) {
 	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{Rotate: 30 * time.Millisecond})
 	defer f.stop()
 
-	f.chat.in <- direct("m1", "hello")
+	reply := func(id string) chat.Message {
+		m := direct(id, "hello")
+		m.ReplyTo = "m0"
+		return m
+	}
+	f.chat.in <- reply("m1")
 	f.chat.reply(t, 1)
-	f.chat.in <- direct("m2", "hello") // at once: the same session
+	f.chat.in <- reply("m2") // at once: the same session
 	f.chat.reply(t, 2)
 	time.Sleep(60 * time.Millisecond)
-	f.chat.in <- direct("m3", "hello")
+	f.chat.in <- reply("m3")
 	f.chat.reply(t, 3)
+	// The new session is shown again the message that the old one had read.
+	f.chat.mu.Lock()
+	for i, want := range []string{"m0", "", "m0"} {
+		if got := f.chat.detailed[i].ReplyTo; got != want {
+			t.Errorf("message %d was shown as a reply to %q, want %q", i+1, got, want)
+		}
+	}
+	f.chat.mu.Unlock()
 	starts := f.agent.started()
 	if len(starts) != 2 || starts[1].Resume != "" {
 		t.Errorf("starts = %+v, want a second start with nothing resumed", starts)

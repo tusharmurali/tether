@@ -195,6 +195,9 @@ func (a *actor) send(ctx context.Context, req request, text string) {
 		if req.Fresh || rotate > 0 && time.Since(used) > rotate {
 			resume = ""
 		}
+		if resume == "" {
+			a.quoted = nil // a new session has read nothing
+		}
 		opts := agent.Options{Dir: cfg.Dir, Dirs: cfg.Dirs, Resume: resume, Prompt: cfg.Prompt}
 		if cfg.ToolsURL != "" {
 			a.token = uuid.NewString()
