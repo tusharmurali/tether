@@ -253,10 +253,6 @@ func sessionConfig(cfg config.Config, toolsURL string, lease func(ctx context.Co
 	for _, ref := range cfg.Chat.Reach {
 		sc.Reach = append(sc.Reach, cfg.ChatID(ref))
 	}
-	for name, j := range cfg.Job {
-		sc.Jobs = append(sc.Jobs, session.Job{Name: name, Chat: cfg.ChatID(j.Chat), Schedule: j.Schedule,
-			Prompt: j.Prompt, Fresh: j.Fresh, Gate: j.Gate})
-	}
 	if lease != nil {
 		sc.Lease = lease
 		sc.Repos = slices.Sorted(maps.Keys(cfg.Repo))

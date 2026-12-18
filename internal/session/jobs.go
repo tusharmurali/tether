@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -19,52 +18,21 @@ import (
 // the chat, until ctx ends or a drain begins. A job an agent set that came due
 // while the bridge was down runs once, at the start.
 func (m *Manager) keepTime(ctx context.Context) {
-	// Jobs from the config file keep their place in time only in memory.
-	type fixed struct {
-		Job
-		sched sched.Schedule
-		next  time.Time
-	}
 	daily := time.NewTicker(24 * time.Hour)
 	defer daily.Stop()
-	var owners []*fixed
-	var read *Config // the settings owners was made from
 	for {
-		if cfg := m.cfg(); cfg != read {
-			owners, read = nil, cfg
-			for _, j := range cfg.Jobs {
-				s, err := sched.Parse(j.Schedule, time.Now(), cfg.Location)
-				if err != nil {
-					m.log.Error("unreadable job skipped", "job", j.Name, "err", err)
-					continue
-				}
-				next, _ := s.Next(time.Now(), false)
-				owners = append(owners, &fixed{j, s, next})
-			}
-		}
 		jobs, err := m.store.Jobs("")
 		if err != nil {
 			m.log.Error("load jobs", "err", err)
 		}
 		var first time.Time
-		sooner := func(t time.Time) {
-			if !t.IsZero() && (first.IsZero() || t.Before(first)) {
-				first = t
-			}
-		}
 		for _, j := range jobs {
 			if !j.Next.IsZero() && !j.Next.After(time.Now()) {
 				j.Next = m.fire(ctx, j)
 			}
-			sooner(j.Next)
-		}
-		for _, j := range owners {
-			if now := time.Now(); !j.next.After(now) {
-				m.running.Add(1)
-				go func(due time.Time) { defer m.running.Done(); m.check(ctx, j.Job, due) }(j.next)
-				j.next, _ = j.sched.Next(now, true)
+			if !j.Next.IsZero() && (first.IsZero() || j.Next.Before(first)) {
+				first = j.Next
 			}
-			sooner(j.next)
 		}
 		var wake <-chan time.Time
 		if !first.IsZero() {
@@ -83,37 +51,6 @@ func (m *Manager) keepTime(ctx context.Context) {
 		case <-wake:
 		}
 	}
-}
-
-// check runs a due config-file job, unless it has a gate and the gate passes.
-func (m *Manager) check(ctx context.Context, j Job, due time.Time) {
-	text := fmt.Sprintf("[Job %q, scheduled %q, is due.]\n\n%s", j.Name, j.Schedule, j.Prompt)
-	if j.Gate != "" {
-		limited, cancel := context.WithTimeout(ctx, time.Minute)
-		defer cancel()
-		gate := exec.CommandContext(limited, "sh", "-c", j.Gate)
-		gate.Dir = m.cfg().Dir
-		out, err := gate.CombinedOutput()
-		if err == nil {
-			return
-		}
-		const most = 16 << 10
-		if len(out) > most {
-			out = out[len(out)-most:]
-		}
-		text += fmt.Sprintf("\n\nIts check command failed (%v) and printed:\n\n%s", err, out)
-	}
-	req := request{
-		ID:    fmt.Sprintf("job-%s-%d", j.Name, due.UnixMilli()),
-		Scope: j.Chat,
-		Msg:   chat.Message{ChatID: j.Chat},
-		Text:  text,
-		Fresh: j.Fresh, Unasked: true,
-	}
-	if j.Fresh {
-		req.Scope += "#job-" + j.Name
-	}
-	m.submit(ctx, req)
 }
 
 // fire has a due job run, and returns when it is due next: the zero time if
@@ -187,11 +124,6 @@ func (m *Manager) listJobs(scope string) (string, error) {
 	var lines []string
 	for _, j := range jobs {
 		lines = append(lines, m.describe(j))
-	}
-	for _, j := range m.cfg().Jobs {
-		if j.Chat == scope {
-			lines = append(lines, fmt.Sprintf("%s · %s · set in the config file · %s", j.Name, j.Schedule, clip(j.Prompt)))
-		}
 	}
 	if len(lines) == 0 {
 		return "No jobs.", nil

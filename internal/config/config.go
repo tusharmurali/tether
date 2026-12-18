@@ -14,7 +14,6 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/tusharmurali/tether/internal/chat"
-	"github.com/tusharmurali/tether/internal/sched"
 )
 
 type Config struct {
@@ -27,9 +26,8 @@ type Config struct {
 	// Chats holds settings for single chats, by chat ID.
 	Chats map[string]ChatOverride `toml:"chats"`
 	HTTP  HTTP                    `toml:"http"`
-	// Webhook and Job are keyed by name: lower-case letters, digits, - and _.
+	// Webhook is keyed by name: lower-case letters, digits, - and _.
 	Webhook map[string]Webhook `toml:"webhook"`
-	Job     map[string]Job     `toml:"job"`
 	// Repo lists git repositories, by name, that an agent can get a
 	// worktree of its own of, ready to work in.
 	Repo      map[string]Repo `toml:"repo"`
@@ -140,17 +138,6 @@ type Webhook struct {
 	SecretFile string `toml:"secret_file"` // signs each request; see package trigger
 	Prompt     string `toml:"prompt"`      // what the agent is told; the request's body follows it
 	Fresh      bool   `toml:"fresh"`       // each run starts without the chat's history
-}
-
-// Job runs a prompt in a chat on a schedule.
-type Job struct {
-	Chat     string `toml:"chat"`     // by ID or name
-	Schedule string `toml:"schedule"` // "every 2h" or "cron 0 9 * * 1-5"
-	Prompt   string `toml:"prompt"`
-	Fresh    bool   `toml:"fresh"` // each run starts without the chat's history
-	// Gate is a shell command run when the job is due. The agent is run only
-	// if it fails, and is shown what it printed.
-	Gate string `toml:"gate"`
 }
 
 // Repo is a git repository agents work in. Each conversation that asks gets
@@ -323,19 +310,6 @@ func (c Config) check() error {
 			return fmt.Errorf("repo.%s.path must be set, to an absolute path", n)
 		case repo.Spare < 0:
 			return fmt.Errorf("repo.%s.spare is negative", n)
-		}
-	}
-	for n, job := range c.Job {
-		switch {
-		case !name.MatchString(n):
-			return fmt.Errorf("job name %q may hold only lower-case letters, digits, - and _", n)
-		case job.Chat == "" || job.Prompt == "":
-			return fmt.Errorf("job.%s needs chat, schedule and prompt", n)
-		case !strings.HasPrefix(job.Schedule, "every ") && !strings.HasPrefix(job.Schedule, "cron "):
-			return fmt.Errorf("job.%s.schedule is %q; it must start with every or cron", n, job.Schedule)
-		}
-		if _, err := sched.Parse(job.Schedule, time.Now(), c.Location()); err != nil {
-			return fmt.Errorf("job.%s.schedule: %w", n, err)
 		}
 	}
 	return nil

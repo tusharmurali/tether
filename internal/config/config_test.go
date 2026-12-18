@@ -159,12 +159,6 @@ chat = "ops"
 secret_file = "~/alerts.secret"
 prompt = "An alert arrived."
 fresh = true
-
-[job.ci-watch]
-chat = "ops"
-schedule = "every 5m"
-prompt = "CI is red."
-gate = "exit 1"
 `))
 	if err != nil {
 		t.Fatal(err)
@@ -179,9 +173,6 @@ gate = "exit 1"
 	if h := c.Webhook["alerts"]; h.SecretFile != filepath.Join(home, "alerts.secret") || !h.Fresh {
 		t.Errorf("webhook: %+v", h)
 	}
-	if j := c.Job["ci-watch"]; j.Gate != "exit 1" || j.Schedule != "every 5m" {
-		t.Errorf("job: %+v", j)
-	}
 
 	for body, want := range map[string]string{
 		"[chat]\nrespond = \"sometimes\"\n":                                `chat.respond is "sometimes"`,
@@ -190,9 +181,6 @@ gate = "exit 1"
 		"[webhook.x]\nchat = \"c\"\nsecret_file = \"s\"\nprompt = \"p\"\n": "needs http.listen",
 		"[http]\nlisten = \":1\"\n[webhook.x]\nchat = \"c\"\n":             "needs chat, secret_file and prompt",
 		"[http]\nlisten = \":1\"\n[webhook.\"a b\"]\nchat = \"c\"\n":       "may hold only",
-		"[job.x]\nchat = \"c\"\nprompt = \"p\"\nschedule = \"in 5m\"\n":    "must start with every or cron",
-		"[job.x]\nchat = \"c\"\nprompt = \"p\"\nschedule = \"every 5s\"\n": "a minute or more",
-		"[job.x]\nschedule = \"every 5m\"\n":                               "needs chat, schedule and prompt",
 	} {
 		if _, err := Load(write(t, lark+body)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("Load(%q) error = %v, want it to mention %q", body, err, want)

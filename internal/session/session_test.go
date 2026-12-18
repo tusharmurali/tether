@@ -738,31 +738,6 @@ func TestWakeAndSend(t *testing.T) {
 	}
 }
 
-func TestConfigJobWithGate(t *testing.T) {
-	// Schedules cannot be shorter than a minute, so the checks are run directly.
-	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{Dir: t.TempDir()})
-	defer f.stop()
-	ctx := f.ctx
-	due := time.UnixMilli(1_800_000_000_000)
-
-	f.m.check(ctx, Job{Name: "quiet", Chat: "oc_ops", Schedule: "every 5m", Prompt: "p", Gate: "echo fine"}, due)
-	f.m.check(ctx, Job{Name: "ci", Chat: "oc_ops", Schedule: "every 5m", Prompt: "CI is red.", Gate: "echo build 12 failed; exit 3"}, due)
-	if v, to := f.chat.reply(t, 1); v.Text() != "hi" || to != "chat:oc_ops" {
-		t.Errorf("reply = %+v to %s", v, to)
-	}
-	sent := f.agent.session(0).sent()
-	if len(sent) != 1 || !strings.HasPrefix(sent[0], `[Job "ci", scheduled "every 5m", is due.]`) ||
-		!strings.Contains(sent[0], "CI is red.") || !strings.Contains(sent[0], "exit status 3") || !strings.HasSuffix(sent[0], "build 12 failed") {
-		t.Errorf("the agent was sent %q; want one run, for the job whose gate failed", sent)
-	}
-
-	f.m.check(ctx, Job{Name: "daily", Chat: "oc_ops", Schedule: "cron 0 9 * * *", Prompt: "Write the report.", Fresh: true}, due)
-	f.chat.reply(t, 2)
-	if starts := f.agent.started(); len(starts) != 2 {
-		t.Errorf("agent started %d times; a fresh job runs apart from the chat's session", len(starts))
-	}
-}
-
 func TestRights(t *testing.T) {
 	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{Talk: []string{"talker"}, Operate: []string{"operator"}})
 	defer f.stop()
@@ -935,14 +910,10 @@ func TestReload(t *testing.T) {
 	if v, _ := f.chat.reply(t, 1); v.Text() != "This bot is not set up to answer you." {
 		t.Errorf("before: %q", v.Text())
 	}
-	f.m.Reload(Config{Jobs: []Job{{Name: "tick", Chat: "chat", Schedule: "every 1m", Prompt: "hello"}}})
+	f.m.Reload(Config{})
 	f.chat.in <- direct("m2", "hello")
 	if v, _ := f.chat.reply(t, 2); v.Text() != "hi" {
 		t.Errorf("after: %q", v.Text())
-	}
-	f.chat.in <- direct("m3", "/jobs")
-	if v, _ := f.chat.reply(t, 3); !strings.Contains(v.Text(), "tick") {
-		t.Errorf("the reloaded job is not listed: %q", v.Text())
 	}
 }
 

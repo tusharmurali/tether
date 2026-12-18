@@ -238,7 +238,7 @@ func (a *actor) send(ctx context.Context, req request, text string) {
 }
 
 // start runs an agent process for a sender, or for the bot itself when there
-// is none: nobody sent a config-file job's or a webhook's prompt.
+// is none: nobody sent a webhook's prompt.
 func (a *actor) start(ctx context.Context, from string, opts agent.Options) (agent.Session, error) {
 	if cfg := a.m.cfg(); from != "" && len(cfg.Private) > 0 {
 		wrap, err := sandbox.Command(cfg.PrivateDir, from, cfg.Private)

@@ -55,25 +55,12 @@ type Config struct {
 	Settings map[string]string // the general value of each of Settings
 	Chats    map[string]Chat   // what single chats have of their own, by chat ID
 	Reach    []string          // IDs of the chats an agent may read and post in besides its own
-	Jobs     []Job             // jobs the bridge's owner set
 }
 
 // Chat holds one chat's own settings. An empty one means the general setting.
 type Chat struct {
 	Name     string            // what agents and the config file call the chat
 	Settings map[string]string // its own values of Settings
-}
-
-// Job is a job set in the config file, not by an agent. It can have a gate.
-type Job struct {
-	Name     string
-	Chat     string // the ID of the chat it runs and answers in
-	Schedule string
-	Prompt   string
-	Fresh    bool
-	// Gate is a shell command run when the job is due. The agent is run only
-	// if it fails, and is shown what it printed. Empty means always run.
-	Gate string
 }
 
 // Manager routes incoming messages to conversations.
@@ -120,7 +107,6 @@ func (m *Manager) Reload(cfg Config) {
 		cfg.Location = time.Local
 	}
 	m.conf.Store(&cfg)
-	m.nudge()
 }
 
 // Run serves messages until ctx ends or a drain completes. Ending ctx stops

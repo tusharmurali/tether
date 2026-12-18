@@ -8,7 +8,7 @@ It keeps one agent process running per conversation. A second message goes to a 
 
 - One session per chat, and per thread in a chat with threads. A message sent while a run is going reaches the agent in the same run.
 - The reply card appears when the message arrives and fills in as the agent works, with a Stop button while it runs. Each chat or thread chooses what it shows: the tool calls, the reasoning, a footer with the time and tokens used, and whether Lark types the answer out.
-- The agent can schedule jobs for itself: a reminder, a follow-up or a recurring check. You can also set jobs in the config file, with a gate command so the agent wakes only when a check fails.
+- The agent can schedule jobs for itself: a reminder, a follow-up or a recurring check.
 - A signed HTTP request to a webhook starts a run in a chat.
 - Each conversation can get its own git worktree of a repository, prepared ahead of time, so a code task starts with dependencies installed.
 - Access lists say who the bot answers. On Linux with bubblewrap, each sender can have private paths, so a sender's agent sees only that sender's logins.
@@ -111,13 +111,6 @@ rotate = "0"               # a conversation quiet this long starts a fresh sessi
 timeout = "0"              # longest a run may take
 idle_timeout = "0"         # longest a run may go without output
 drain = "5m"               # time running turns get when the bridge stops
-
-[job.report]
-chat = "ops"
-schedule = "cron 0 9 * * 1-5"   # or "every 2h"
-prompt = "Write the daily report."
-fresh = true               # each run starts without the chat's history
-gate = ""                  # shell command; the agent runs only if it fails
 
 [http]
 listen = "127.0.0.1:8787"  # for webhooks; off unless set
