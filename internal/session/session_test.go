@@ -1369,7 +1369,7 @@ func TestPermitAsksWhoeverTheReplyIsFor(t *testing.T) {
 	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{ToolsURL: "http://tools"})
 	defer f.stop()
 
-	first, second := direct("m1", "long"), direct("m2", "and this")
+	first, second := direct("m1", "long"), direct("m2", "long") // neither turn ends by itself
 	first.SenderID, second.SenderID = "ou_ana", "ou_ben"
 	f.chat.in <- first
 	f.chat.await(t, 1, func(v chat.View) bool { return v.Text() == "working" })
