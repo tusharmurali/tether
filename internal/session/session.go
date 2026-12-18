@@ -131,8 +131,7 @@ func (m *Manager) Run(ctx context.Context) error {
 	m.mu.Unlock()
 	m.prune(time.Now())
 	m.replay(ctx)
-	m.running.Add(1)
-	go func() { defer m.running.Done(); m.keepTime(ctx) }()
+	m.running.Go(func() { m.keepTime(ctx) })
 	// Every conversation lives under ctx, whichever call starts it.
 	err = m.chat.Receive(receiving, func(msg chat.Message) { m.handle(ctx, msg) })
 	m.running.Wait()
@@ -242,8 +241,7 @@ func (m *Manager) dispatch(ctx context.Context, req request) {
 	if a == nil {
 		a = &actor{m: m, scope: req.Scope, inbox: make(chan request, 64), evict: make(chan struct{}, 1)}
 		m.actors[req.Scope] = a
-		m.running.Add(1)
-		go func() { defer m.running.Done(); a.run(ctx) }()
+		m.running.Go(func() { a.run(ctx) })
 	}
 	full := false
 	select {
@@ -313,13 +311,11 @@ func (m *Manager) gone(a *actor) {
 
 // say answers a request with plain text from the bridge itself.
 func (m *Manager) say(ctx context.Context, req request, text string) {
-	m.posting.Add(1)
-	go func() {
-		defer m.posting.Done()
+	m.posting.Go(func() {
 		if _, err := m.answer(ctx, req.Msg, chat.Say(text)); err != nil {
 			m.log.Error("reply", "id", req.ID, "err", err)
 		}
-	}()
+	})
 	m.finish(req)
 }
 

@@ -382,8 +382,7 @@ func (a *actor) begin(ctx context.Context) *turn {
 		to := req.Msg
 		t.late, t.view.Stop, t.view.Settings = req.Unasked, a.scope, a.m.settings(to)
 		a.turn = t
-		a.m.posting.Add(1)
-		go func() { defer a.m.posting.Done(); a.m.post(ctx, to, t.views) }()
+		a.m.posting.Go(func() { a.m.post(ctx, to, t.views) })
 	}
 	return a.turn
 }

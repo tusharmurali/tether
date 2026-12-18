@@ -16,10 +16,9 @@ import (
 //	every 2h                        again and again, that far apart
 //	cron 0 9 * * 1-5                by a five-field cron expression
 type Schedule struct {
-	at    time.Time
-	every time.Duration
-	cron  cron.Schedule
-	text  string
+	at   time.Time
+	cron cron.Schedule // one that repeats
+	text string
 }
 
 // Parse reads a schedule. A cron expression, and a time written without a
@@ -49,7 +48,7 @@ func Parse(text string, now time.Time, loc *time.Location) (Schedule, error) {
 		if err != nil || d < time.Minute {
 			return Schedule{}, fmt.Errorf("%q is not a length of time of a minute or more, such as 30m or 2h", rest)
 		}
-		return Schedule{every: d, text: "every " + rest}, nil
+		return Schedule{cron: cron.Every(d), text: "every " + rest}, nil
 	case "cron":
 		c, err := cron.ParseStandard("CRON_TZ=" + loc.String() + " " + rest)
 		if err != nil {
@@ -70,11 +69,8 @@ func (s Schedule) String() string { return s.text }
 // that runs once is due at its time however late it is, and reports false
 // once that run is behind it.
 func (s Schedule) Next(after time.Time, ran bool) (time.Time, bool) {
-	switch {
-	case s.cron != nil:
+	if s.cron != nil {
 		return s.cron.Next(after), true
-	case s.every > 0:
-		return after.Add(s.every), true
 	}
 	return s.at, !ran
 }

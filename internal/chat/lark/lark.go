@@ -134,8 +134,10 @@ func (c *Chat) post(ctx context.Context, to chat.Message, msgType, content strin
 // fileTypes are the kinds of file Lark knows, by extension. The rest are
 // uploaded as a stream of bytes.
 var fileTypes = map[string]string{
-	".opus": "opus", ".mp4": "mp4", ".pdf": "pdf",
-	".doc": "doc", ".docx": "doc", ".xls": "xls", ".xlsx": "xls", ".ppt": "ppt", ".pptx": "ppt",
+	".opus": larkim.CreateFileFileTypeOpus, ".mp4": larkim.CreateFileFileTypeMp4, ".pdf": larkim.CreateFileFileTypePdf,
+	".doc": larkim.CreateFileFileTypeDoc, ".docx": larkim.CreateFileFileTypeDoc,
+	".xls": larkim.CreateFileFileTypeXls, ".xlsx": larkim.CreateFileFileTypeXls,
+	".ppt": larkim.CreateFileFileTypePpt, ".pptx": larkim.CreateFileFileTypePpt,
 }
 
 // Attach uploads the file and posts it: as an image if it is one, so that
@@ -164,7 +166,7 @@ func (c *Chat) Attach(ctx context.Context, to chat.Message, path string) error {
 		return c.post(ctx, to, "image", string(content))
 	}
 	resp, err := c.api.Im.File.Create(ctx, larkim.NewCreateFileReqBuilder().
-		Body(larkim.NewCreateFileReqBodyBuilder().FileType(cmp.Or(fileTypes[strings.ToLower(filepath.Ext(path))], "stream")).
+		Body(larkim.NewCreateFileReqBodyBuilder().FileType(cmp.Or(fileTypes[strings.ToLower(filepath.Ext(path))], larkim.CreateFileFileTypeStream)).
 			FileName(filepath.Base(path)).File(f).Build()).Build())
 	if err != nil {
 		return err
@@ -246,11 +248,11 @@ func (c *Chat) message(ev *larkim.P2MessageReceiveV1) (chat.Message, bool) {
 // named puts names in the place of a text's mention keys, the longest key
 // first: "@_user_1" is the start of "@_user_10".
 func named(text string, names map[string]string) string {
-	keys := slices.SortedFunc(maps.Keys(names), func(a, b string) int { return len(b) - len(a) })
-	for _, key := range keys {
-		text = strings.ReplaceAll(text, key, names[key])
+	var pairs []string
+	for _, key := range slices.SortedFunc(maps.Keys(names), func(a, b string) int { return len(b) - len(a) }) {
+		pairs = append(pairs, key, names[key])
 	}
-	return text
+	return strings.NewReplacer(pairs...).Replace(text)
 }
 
 // content is what a message holds.
@@ -302,7 +304,7 @@ func read(msgType, raw string) (content, bool) {
 				case "at":
 					b.WriteString(node.UserID) // a mention key, resolved by the caller
 				case "a":
-					b.WriteString(node.Text + " (" + node.Href + ")")
+					b.WriteString("[" + node.Text + "](" + node.Href + ")")
 				case "img":
 					c.files = append(c.files, chat.File{Key: node.ImageKey, Kind: "image"})
 				case "media":

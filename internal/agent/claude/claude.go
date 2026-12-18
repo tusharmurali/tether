@@ -110,19 +110,14 @@ func (a *Agent) Start(ctx context.Context, opts agent.Options) (agent.Session, e
 }
 
 func (s *session) read(stdout io.Reader) {
-	sc := bufio.NewScanner(stdout)
-	sc.Buffer(make([]byte, 64<<10), 64<<20)
-	for sc.Scan() {
-		for _, ev := range parse(sc.Bytes()) {
+	for r := bufio.NewReader(stdout); ; {
+		b, err := r.ReadBytes('\n')
+		for _, ev := range parse(b) {
 			s.emit(ev)
 		}
-	}
-	why := "it was killed, most likely for using too much memory"
-	if sc.Err() != nil {
-		// The process cannot be followed any further.
-		why = "it printed a line too long to read"
-		syscall.Kill(-s.cmd.Process.Pid, syscall.SIGKILL)
-		io.Copy(io.Discard, stdout)
+		if err != nil {
+			break
+		}
 	}
 	var exit *exec.ExitError
 	err := s.cmd.Wait()
@@ -132,7 +127,7 @@ func (s *session) read(stdout io.Reader) {
 		st, _ := exit.Sys().(syscall.WaitStatus)
 		if st.Signaled() && st.Signal() == syscall.SIGKILL || st.ExitStatus() == 128+int(syscall.SIGKILL) {
 			// Not by Close, which stops delivery before it kills.
-			s.emit(agent.Event{Kind: agent.Killed, Err: why})
+			s.emit(agent.Event{Kind: agent.Killed, Err: "it was killed, most likely for using too much memory"})
 		}
 	}
 	close(s.exited)

@@ -47,7 +47,7 @@ func TestMessage(t *testing.T) {
 
 	m, ok = c.message(received("p2p", "post", `{"title":"Plan","content":[[{"tag":"text","text":"see "},{"tag":"a","text":"this","href":"https://example.com"}],[{"tag":"at","user_id":"@_user_1"},{"tag":"text","text":" go"}]]}`,
 		mention("@_user_1", "ou_bot", "Bot")))
-	if !ok || !m.Direct || !m.Mentioned || m.Text != "Plan\nsee this (https://example.com)\n go" {
+	if !ok || !m.Direct || !m.Mentioned || m.Text != "Plan\nsee [this](https://example.com)\n go" {
 		t.Errorf("post = %+v, %v", m, ok)
 	}
 

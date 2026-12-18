@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -9,9 +10,13 @@ import (
 )
 
 func TestStore(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "tether.db")
+	// The path is one a URL would read as more than a path.
+	path := filepath.Join(t.TempDir(), "a b?c#d%20e.db")
 	s, err := Open(path)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); err != nil {
 		t.Fatal(err)
 	}
 

@@ -17,8 +17,6 @@ import (
 	"syscall"
 	"time"
 
-	"golang.org/x/sys/unix"
-
 	"github.com/tusharmurali/tether/internal/agent"
 	"github.com/tusharmurali/tether/internal/agent/claude"
 	"github.com/tusharmurali/tether/internal/chat/lark"
@@ -188,7 +186,7 @@ func lock(state string) (unlock func(), err error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		f.Close()
 		return nil, fmt.Errorf("another bridge is running on %s", state)
 	}
