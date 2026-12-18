@@ -77,14 +77,14 @@ func TestJobs(t *testing.T) {
 	defer s.Close()
 
 	due := time.UnixMilli(1_800_000_000_000)
-	a, err := s.AddJob(Job{Scope: "chat", Origin: []byte("m1"), Schedule: "every 1h", Prompt: "check", Fresh: true, Next: due})
+	a, err := s.AddJob(Job{Scope: "chat", Origin: []byte("m1"), Schedule: "@every 1h", Prompt: "check", Fresh: true, Next: due})
 	if err != nil {
 		t.Fatal(err)
 	}
 	b, _ := s.AddJob(Job{Scope: "other", Origin: []byte("m2"), Schedule: "at x", Prompt: "remind", Next: due})
 
 	jobs, err := s.Jobs("chat")
-	want := Job{ID: a, Scope: "chat", Origin: []byte("m1"), Schedule: "every 1h", Prompt: "check", Fresh: true, Next: due}
+	want := Job{ID: a, Scope: "chat", Origin: []byte("m1"), Schedule: "@every 1h", Prompt: "check", Fresh: true, Next: due}
 	if err != nil || len(jobs) != 1 || !reflect.DeepEqual(jobs[0], want) {
 		t.Errorf("Jobs(chat) = %+v, %v; want %+v", jobs, err, want)
 	}

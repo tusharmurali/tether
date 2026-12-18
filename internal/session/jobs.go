@@ -190,7 +190,7 @@ func (m *Manager) describe(j store.Job) string {
 		when = "next " + j.Next.In(m.cfg().Location).Format("2 Jan 3:04 pm")
 	}
 	schedule := j.Schedule
-	if strings.HasPrefix(schedule, "at ") {
+	if _, err := time.Parse(time.RFC3339, schedule); err == nil {
 		schedule = "once"
 	}
 	if j.Fresh {

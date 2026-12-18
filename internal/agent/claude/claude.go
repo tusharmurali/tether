@@ -127,7 +127,7 @@ func (s *session) read(stdout io.Reader) {
 		st, _ := exit.Sys().(syscall.WaitStatus)
 		if st.Signaled() && st.Signal() == syscall.SIGKILL || st.ExitStatus() == 128+int(syscall.SIGKILL) {
 			// Not by Close, which stops delivery before it kills.
-			s.emit(agent.Event{Kind: agent.Killed, Err: "it was killed, most likely for using too much memory"})
+			s.emit(agent.Event{Kind: agent.Killed, Err: "it was killed (SIGKILL)"})
 		}
 	}
 	close(s.exited)

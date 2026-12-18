@@ -90,11 +90,11 @@ func TestTools(t *testing.T) {
 	}
 
 	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "schedule_job",
-		Arguments: map[string]any{"schedule": "in 10m", "prompt": "check the build"}})
+		Arguments: map[string]any{"schedule": "10m", "prompt": "check the build"}})
 	if err != nil || res.IsError || text(res) != "Added #1" {
 		t.Fatalf("schedule_job = %+v, %v", res, err)
 	}
-	if want := []string{"secret in 10m check the build"}; !slices.Equal(b.asked, want) {
+	if want := []string{"secret 10m check the build"}; !slices.Equal(b.asked, want) {
 		t.Errorf("the backend was asked %q, want %q", b.asked, want)
 	}
 

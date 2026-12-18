@@ -55,7 +55,7 @@ func server(b Backend, token string) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "tether"}, nil)
 
 	type schedule struct {
-		Schedule string `json:"schedule" jsonschema:"when to run: 'in 10m' (once, that far from now), 'at 2026-01-31 09:00' (once), 'every 2h' (repeatedly) or 'cron 0 9 * * 1-5' (a five-field cron expression)"`
+		Schedule string `json:"schedule" jsonschema:"when to run: '10m' (once, that far from now), '2026-01-31T09:00:00+11:00' (once, an RFC 3339 time), '0 9 * * 1-5' (a five-field cron expression) or '@every 2h' (repeatedly)"`
 		Prompt   string `json:"prompt" jsonschema:"what you will be told when the job is due; write it so that it makes sense on its own"`
 		Fresh    bool   `json:"fresh,omitempty" jsonschema:"run each time in a new session that does not see or add to this conversation's history; prefer it for repeating jobs"`
 	}

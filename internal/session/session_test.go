@@ -673,13 +673,13 @@ func TestAgentSetsAJobAndItRuns(t *testing.T) {
 	f.chat.reply(t, 2)
 	token := f.token(t, 0)
 
-	if _, err := f.m.AddJob("not-a-token", "in 1h", "look", false); err == nil {
+	if _, err := f.m.AddJob("not-a-token", "1h", "look", false); err == nil {
 		t.Error("a job was added without a running agent's token")
 	}
 	if _, err := f.m.AddJob(token, "whenever", "look", false); err == nil {
 		t.Error("a job was added with an unreadable schedule")
 	}
-	out, err := f.m.AddJob(token, "in 1h", "look at the build", false)
+	out, err := f.m.AddJob(token, "1h", "look at the build", false)
 	if err != nil || !strings.HasPrefix(out, "Added #1 · once · next ") || !strings.HasSuffix(out, " · look at the build") {
 		t.Errorf("add = %q, %v", out, err)
 	}
@@ -698,7 +698,7 @@ func TestAgentSetsAJobAndItRuns(t *testing.T) {
 
 	// A job that is due runs in the conversation, and its answer goes under
 	// the message the agent was working on when it set the job.
-	if _, err := f.m.AddJob(token, "in 0s", "say it is time", false); err != nil {
+	if _, err := f.m.AddJob(token, "0s", "say it is time", false); err != nil {
 		t.Fatal(err)
 	}
 	if v, to := f.chat.reply(t, 6); v.Text() != "hi" || to != "m2" {
@@ -724,8 +724,8 @@ func TestRepeatingFreshJob(t *testing.T) {
 	}
 	origin, _ := json.Marshal(direct("m1", "set it"))
 	past := time.Now().Add(-time.Hour)
-	id, err := st.AddJob(store.Job{Scope: "chat", Origin: origin, Schedule: "every 1h", Prompt: "check", Fresh: true, Next: past})
-	paused, _ := st.AddJob(store.Job{Scope: "chat", Origin: origin, Schedule: "every 1h", Prompt: "never"})
+	id, err := st.AddJob(store.Job{Scope: "chat", Origin: origin, Schedule: "@every 1h", Prompt: "check", Fresh: true, Next: past})
+	paused, _ := st.AddJob(store.Job{Scope: "chat", Origin: origin, Schedule: "@every 1h", Prompt: "never"})
 	if err != nil {
 		t.Fatal(err)
 	}

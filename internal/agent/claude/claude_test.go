@@ -158,7 +158,7 @@ func TestKilledFromOutside(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ev := next(t, s, agent.Killed); !strings.Contains(ev.Err, "memory") {
+	if ev := next(t, s, agent.Killed); !strings.Contains(ev.Err, "SIGKILL") {
 		t.Errorf("killed event = %+v", ev)
 	}
 	if _, open := <-s.Events(); open {

@@ -34,7 +34,7 @@ const (
 	ToolResult             // the call named by ToolID returned Text; Err is set if it failed
 	Compacted              // the session's history was compacted
 	TurnEnd                // a turn finished; Text is the final answer, Err is set on failure
-	Killed                 // the process was killed from outside; Err says what that usually means
+	Killed                 // the process was killed from outside; Err says how
 )
 
 // Event is one thing the agent did.

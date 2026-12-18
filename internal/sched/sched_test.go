@@ -17,11 +17,10 @@ func TestParseAndNext(t *testing.T) {
 		stored string
 		next   time.Time
 	}{
-		"in 90m":                       {"at 2026-12-17T17:30:00+11:00", now.Add(90 * time.Minute)},
-		"at 2026-12-18 09:00":          {"at 2026-12-18T09:00:00+11:00", time.Date(2026, 12, 18, 9, 0, 0, 0, sydney)},
-		"at 2026-12-18T09:00:00+08:00": {"at 2026-12-18T09:00:00+08:00", time.Date(2026, 12, 18, 12, 0, 0, 0, sydney)},
-		"every 2h":                     {"every 2h", now.Add(2 * time.Hour)},
-		"cron 0 9 * * 1-5":             {"cron 0 9 * * 1-5", time.Date(2026, 12, 18, 9, 0, 0, 0, sydney)},
+		"90m":                       {"2026-12-17T17:30:00+11:00", now.Add(90 * time.Minute)},
+		"2026-12-18T09:00:00+08:00": {"2026-12-18T09:00:00+08:00", time.Date(2026, 12, 18, 12, 0, 0, 0, sydney)},
+		"@every 2h":                 {"@every 2h", now.Add(2 * time.Hour)},
+		"0 9 * * 1-5":               {"0 9 * * 1-5", time.Date(2026, 12, 18, 9, 0, 0, 0, sydney)},
 	} {
 		s, err := Parse(text, now, sydney)
 		if err != nil {
@@ -40,12 +39,12 @@ func TestParseAndNext(t *testing.T) {
 	}
 
 	// A cron job follows its own zone, not the zone of the clock it is asked with.
-	s, _ := Parse("cron 0 9 * * *", now, sydney)
+	s, _ := Parse("0 9 * * *", now, sydney)
 	if next, _ := s.Next(now.UTC(), false); !next.Equal(time.Date(2026, 12, 18, 9, 0, 0, 0, sydney)) {
 		t.Errorf("cron next from a UTC clock = %v", next)
 	}
 	// A one-off job is due once, however late.
-	s, _ = Parse("in 1m", now, sydney)
+	s, _ = Parse("1m", now, sydney)
 	if next, ok := s.Next(now.Add(time.Hour), false); !ok || !next.Equal(now.Add(time.Minute)) {
 		t.Errorf("late one-off: %v %v", next, ok)
 	}
@@ -54,11 +53,10 @@ func TestParseAndNext(t *testing.T) {
 	}
 
 	for text, want := range map[string]string{
-		"soon":             "starts with in, at, every or cron",
-		"in a while":       "not a length of time",
-		"every 10s":        "a minute or more",
-		"at tomorrow":      "not a time",
-		"cron 0 9 * * * *": "not a five-field cron expression",
+		"soon":             "is not a length of time",
+		"2026-12-18 09:00": "is not a length of time",
+		"@every 10s":       "more than once a minute",
+		"* * * * * *":      "is not a length of time",
 	} {
 		if _, err := Parse(text, now, sydney); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("Parse(%q) error = %v, want it to mention %q", text, err, want)
