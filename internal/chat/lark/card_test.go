@@ -89,9 +89,14 @@ func TestCard(t *testing.T) {
 		"nothing yet, not streaming": {chat.View{Stop: "chat"}, false, []string{"markdown: Thinking…", "button: Stop"}},
 		"under way": {chat.View{Stop: "chat", Settings: on, Items: items}, true, []string{
 			"panel Reasoning (open false): They want a list.",
-			"panel 3 steps (open true): ✓ Bash {\"command\":\"ls\"}\n✗ Read {\"file_path\":\"" + strings.Repeat("a", 66) + "…\n• Grep {}",
-			"markdown: Looking.\n\nTwo files.", "button: Stop",
+			"panel 3 steps (open true): Looking.\n✓ Bash {\"command\":\"ls\"}\n✗ Read {\"file_path\":\"" + strings.Repeat("a", 66) + "…\n• Grep {}",
+			"markdown: Two files.", "button: Stop",
 		}},
+		"under way, narration in the answer": {chat.View{Settings: map[string]string{"narration": "answer"}, Items: items[1:]}, false, []string{
+			"panel 3 steps (open true): ✓ Bash {\"command\":\"ls\"}\n✗ Read {\"file_path\":\"" + strings.Repeat("a", 66) + "…\n• Grep {}",
+			"markdown: Looking.\n\nTwo files.",
+		}},
+		"under way, steps off": {chat.View{Settings: map[string]string{"steps": "off"}, Items: items[1:]}, false, []string{"markdown: Two files."}},
 		"finished": {chat.View{State: chat.Done, Stop: "chat", Settings: on, Items: items[1:3], Took: 83400 * time.Millisecond,
 			Usage: chat.Usage{InputTokens: 45200, OutputTokens: 310}}, false, []string{
 			"panel 1 step (open true): ✓ Bash {\"command\":\"ls\"}",
@@ -218,8 +223,11 @@ func TestReplyStreamsTheAnswer(t *testing.T) {
 	tool := chat.Item{Kind: chat.Tool, Tool: "Bash"}
 	update(view(chat.Running, chat.Item{Text: "One"}, tool))
 	expect("a step", whole)
+	// What was written before the step is listed with it from now on.
+	update(view(chat.Running, chat.Item{Text: "One"}, tool, chat.Item{Text: "T"}))
+	expect("the answer after a step", whole)
 	update(view(chat.Running, chat.Item{Text: "One"}, tool, chat.Item{Text: "Two"}))
-	if body := expect("the answer after a step", written); body["content"] != "One\n\nTwo" || body["sequence"] != 3.0 {
+	if body := expect("more of the answer after a step", written); body["content"] != "Two" || body["sequence"] != 4.0 {
 		t.Errorf("written: %v", body)
 	}
 	// Once Lark has ended the card's streaming, the whole card is sent.
@@ -248,7 +256,7 @@ func TestReplyStreamsTheAnswer(t *testing.T) {
 	body := expect("the finished reply", "PATCH /cardkit/v1/cards/card/settings", whole)
 	card, _ := body["card"].(map[string]any)
 	data, _ := card["data"].(string)
-	if streaming, got := parts(t, data); streaming || !reflect.DeepEqual(got, []string{"panel 1 step (open true): • Bash ", "markdown: One\n\nTwo, three, four."}) {
+	if streaming, got := parts(t, data); streaming || !reflect.DeepEqual(got, []string{"panel 1 step (open true): One\n• Bash ", "markdown: Two, three, four."}) {
 		t.Errorf("the finished card: streaming %v, %q", streaming, got)
 	}
 

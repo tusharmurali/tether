@@ -22,6 +22,7 @@ const (
 	maxCard  = 30_000 // bytes of the card as it is sent
 	maxLines = 1_000  // of an answer
 	maxSteps = 20     // tool calls listed
+	maxNote  = 200    // characters of what the agent wrote before one
 	// The latest of the reasoning is shown, up to this much.
 	maxThoughtBytes = 4_000
 	maxThoughtLines = 200
@@ -56,12 +57,27 @@ func answer(v chat.View, text string) string {
 // card returns the Lark card that shows v, with answer in the place of the
 // answer. Streaming writes to that element by its ID.
 func card(v chat.View, answer string) string {
-	var thoughts, steps []string
+	tools := 0
 	for _, item := range v.Items {
+		if item.Kind == chat.Tool {
+			tools++
+		}
+	}
+	// The latest tool calls are listed, each after what was written before it.
+	earlier, called, from := max(tools-maxSteps, 0), 0, v.Answer()
+	var thoughts, steps []string
+	for i, item := range v.Items {
 		switch item.Kind {
 		case chat.Thought:
 			thoughts = append(thoughts, item.Text)
+		case chat.Text:
+			if i < from && called >= earlier && item.Text != "" {
+				steps = append(steps, cut(item.Text, maxNote))
+			}
 		case chat.Tool:
+			if called++; called <= earlier {
+				continue
+			}
 			mark := "•"
 			switch {
 			case item.Failed:
@@ -77,12 +93,12 @@ func card(v chat.View, answer string) string {
 		elements = append(elements, panel("Reasoning", v.Settings["reasoning"] == "open", map[string]any{
 			"tag": "markdown", "text_size": "notation", "content": latest(strings.Join(thoughts, "\n\n"))}))
 	}
-	count := plural(len(steps), "step")
-	if len(steps) > 0 {
-		if earlier := len(steps) - maxSteps; earlier > 0 {
-			steps = append([]string{fmt.Sprint(earlier, " earlier")}, steps[earlier:]...)
+	count := plural(tools, "step")
+	if tools > 0 && v.Settings["steps"] != "off" {
+		if earlier > 0 {
+			steps = append([]string{fmt.Sprint(earlier, " earlier")}, steps...)
 		}
-		// A tool's input is not Markdown.
+		// A tool's input is not Markdown, and a cut piece of writing may not be.
 		// Collapsed steps close when the run ends.
 		elements = append(elements, panel(count, v.Settings["steps"] == "open" || v.State == chat.Running, map[string]any{
 			"tag": "div", "text": map[string]any{"tag": "plain_text", "text_size": "notation", "content": strings.Join(steps, "\n")}}))
@@ -95,7 +111,7 @@ func card(v chat.View, answer string) string {
 	}
 	if v.State != chat.Running && v.Settings["footer"] == "on" {
 		footer := []string{short(v.Took)}
-		if len(steps) > 0 {
+		if tools > 0 {
 			footer = append(footer, count)
 		}
 		if v.Usage.InputTokens > 0 {

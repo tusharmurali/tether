@@ -14,6 +14,8 @@ import (
 //	bots       which messages from other bots are answered
 //	steps      whether a reply lists the agent's tool calls, and whether the
 //	           list closes when the run ends
+//	narration  where what the agent writes before a tool call goes: with the
+//	           steps, or in the answer
 //	reasoning  whether a reply shows the agent's reasoning, and whether it
 //	           starts open
 //	footer     whether a finished reply says how long the run took and what
@@ -22,7 +24,8 @@ import (
 var Settings = map[string][]string{
 	"respond":   {"mention", "always", "never"},
 	"bots":      {"ignore", "mention"},
-	"steps":     {"collapsed", "open", "off"},
+	"steps":     {"off", "collapsed", "open"},
+	"narration": {"steps", "answer"},
 	"reasoning": {"collapsed", "open", "off"},
 	"footer":    {"off", "on"},
 	"streaming": {"on", "off"},
@@ -144,10 +147,30 @@ func Say(text string) View {
 	return View{State: Done, Items: []Item{{Text: text}}}
 }
 
-// Text returns the answer: everything of kind Text, a blank line between.
+// Answer returns where in Items the answer starts. What the agent wrote
+// earlier is narration: it came before a tool call, and more was written
+// after. When narration is part of the answer, the answer starts at 0.
+func (v View) Answer() int {
+	if v.Settings["narration"] == "answer" {
+		return 0
+	}
+	written := false // something of the answer is behind i
+	for i := len(v.Items) - 1; i >= 0; i-- {
+		switch item := v.Items[i]; {
+		case item.Kind == Text && item.Text != "":
+			written = true
+		case item.Kind == Tool && written:
+			return i + 1
+		}
+	}
+	return 0
+}
+
+// Text returns the answer: everything of kind Text from where the answer
+// starts, a blank line between.
 func (v View) Text() string {
 	var parts []string
-	for _, item := range v.Items {
+	for _, item := range v.Items[v.Answer():] {
 		if item.Kind == Text && item.Text != "" {
 			parts = append(parts, item.Text)
 		}

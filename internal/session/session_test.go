@@ -326,10 +326,10 @@ func TestAnswerAndWarmSession(t *testing.T) {
 	if v, to := f.chat.reply(t, 2); v.Text() != "hi" || to != "m2" {
 		t.Errorf("reply 2 = %+v to %s", v, to)
 	}
-	// What the agent writes before a step is part of the answer too.
+	// What the agent writes before a step is not the answer.
 	f.chat.in <- direct("m3", "look")
-	if v, _ := f.chat.reply(t, 3); v.Text() != "Looking.\n\nFound it." {
-		t.Errorf("reply 3 = %q", v.Text())
+	if v, _ := f.chat.reply(t, 3); v.Text() != "Found it." || len(of(v, chat.Text)) != 2 {
+		t.Errorf("reply 3 = %q of %+v", v.Text(), v.Items)
 	}
 	if n := len(f.agent.started()); n != 1 {
 		t.Errorf("agent started %d times for three messages, want 1", n)
@@ -925,20 +925,20 @@ func TestSetChangesWhatARunShows(t *testing.T) {
 	if v := say("2", "", "/set steps off"); v.Text() != "steps is now off in this chat." {
 		t.Errorf("set: %q", v.Text())
 	}
-	if v := say("3", "", "hello"); len(v.Items) != 1 || v.Text() != "hi" {
+	if v := say("3", "", "hello"); v.Settings["steps"] != "off" || v.Text() != "hi" {
 		t.Errorf("no steps: %+v", v)
 	}
 	// A thread follows its chat until it is given a value of its own.
-	if v := say("4", "t", "hello"); len(of(v, chat.Tool)) != 0 {
+	if v := say("4", "t", "hello"); v.Settings["steps"] != "off" {
 		t.Errorf("a thread of a chat without steps: %+v", v)
 	}
 	if v := say("5", "t", "/set reasoning collapsed"); v.Text() != "reasoning is now collapsed in this thread." {
 		t.Errorf("set in a thread: %q", v.Text())
 	}
-	if v := say("6", "t", "hello"); len(v.Items) != 2 || v.Items[0] != (chat.Item{Kind: chat.Thought, Text: "let me look"}) || v.Settings["reasoning"] != "collapsed" {
+	if v := say("6", "t", "hello"); len(of(v, chat.Thought)) != 1 || v.Items[0] != (chat.Item{Kind: chat.Thought, Text: "let me look"}) || v.Settings["reasoning"] != "collapsed" {
 		t.Errorf("reasoning: %+v", v)
 	}
-	if v := say("7", "", "/set"); v.Text() != "bots: ignore\nfooter: \nreasoning: off\nrespond: mention\nsteps: off\nstreaming:" {
+	if v := say("7", "", "/set"); v.Text() != "bots: ignore\nfooter: \nnarration: \nreasoning: off\nrespond: mention\nsteps: off\nstreaming:" {
 		t.Errorf("list: %q", v.Text())
 	}
 	if v := say("8", "", "/set steps loud"); !strings.HasPrefix(v.Text(), "Usage: /set") {
@@ -955,7 +955,7 @@ func TestSetChangesWhatARunShows(t *testing.T) {
 		v, _ := f.chat.reply(t, n-8)
 		return v
 	}
-	if v := say("9", "", "hello"); len(of(v, chat.Tool)) != 0 {
+	if v := say("9", "", "hello"); v.Settings["steps"] != "off" {
 		t.Errorf("after a restart: %+v", v)
 	}
 	if v := say("10", "", "/set steps default"); v.Text() != "steps is now open in this chat." {

@@ -102,10 +102,14 @@ type Settings struct {
 	// Bots is which messages from other bots are answered: "ignore" for
 	// none, or "mention" for those that mention the bot.
 	Bots string `toml:"bots"`
-	// Steps is whether a reply lists the agent's tool calls: "open",
-	// "collapsed" for a list that closes when the run ends and opens when
-	// clicked, or "off".
+	// Steps is whether a reply lists the agent's tool calls: "off", "open",
+	// or "collapsed" for a list that closes when the run ends and opens when
+	// clicked.
 	Steps string `toml:"steps"`
+	// Narration is where what the agent writes before a tool call goes:
+	// "steps" for the list of tool calls, which leaves the answer to be what
+	// it writes after the last one, or "answer".
+	Narration string `toml:"narration"`
 	// Reasoning is whether a reply shows the agent's reasoning: "open",
 	// "collapsed" for text that opens when clicked, or "off".
 	Reasoning string `toml:"reasoning"`
@@ -120,7 +124,7 @@ type Settings struct {
 // Map returns the value of each of chat.Settings, by name.
 func (s Settings) Map() map[string]string {
 	return map[string]string{"respond": s.Respond, "bots": s.Bots, "steps": s.Steps,
-		"reasoning": s.Reasoning, "footer": s.Footer, "streaming": s.Streaming}
+		"narration": s.Narration, "reasoning": s.Reasoning, "footer": s.Footer, "streaming": s.Streaming}
 }
 
 // HTTP is the listener for webhooks. It is off unless Listen is set.
@@ -175,7 +179,7 @@ func Default() Config {
 	return Config{
 		Agent: Agent{Command: "claude", Dir: "~"},
 		Chat: Chat{Priority: "next", Ack: "Typing", UpdateInterval: 300 * time.Millisecond,
-			Settings: Settings{Respond: "mention", Bots: "ignore", Steps: "collapsed", Reasoning: "collapsed", Footer: "off", Streaming: "on"}},
+			Settings: Settings{Respond: "mention", Bots: "ignore", Steps: "off", Narration: "steps", Reasoning: "collapsed", Footer: "off", Streaming: "on"}},
 		Session: Session{Idle: 30 * time.Minute, MaxWarm: 8},
 		Run:     Run{Drain: 5 * time.Minute},
 		State:   "~/.local/state/tether",

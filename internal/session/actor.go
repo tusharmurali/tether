@@ -300,10 +300,8 @@ func (a *actor) event(ctx context.Context, ev agent.Event) {
 	case agent.ToolUse:
 		t := a.begin(ctx)
 		t.stepped = true
-		if t.view.Settings["steps"] != "off" {
-			t.view.Items = append(t.view.Items, chat.Item{Kind: chat.Tool, ID: ev.ToolID, Tool: ev.Tool, Text: bounded(string(ev.ToolInput))})
-			a.show()
-		}
+		t.view.Items = append(t.view.Items, chat.Item{Kind: chat.Tool, ID: ev.ToolID, Tool: ev.Tool, Text: bounded(string(ev.ToolInput))})
+		a.show()
 	case agent.ToolResult:
 		t := a.begin(ctx)
 		for i := range t.view.Items {

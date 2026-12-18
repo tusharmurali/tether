@@ -90,7 +90,7 @@ func TestDisplay(t *testing.T) {
 		t.Errorf("chat = %+v, chats = %+v", c.Chat, c.Chats)
 	}
 	c, err = Load(write(t, lark))
-	want := map[string]string{"respond": "mention", "bots": "ignore", "steps": "collapsed", "reasoning": "collapsed", "footer": "off", "streaming": "on"}
+	want := map[string]string{"respond": "mention", "bots": "ignore", "steps": "off", "narration": "steps", "reasoning": "collapsed", "footer": "off", "streaming": "on"}
 	if err != nil || !maps.Equal(c.Chat.Settings.Map(), want) {
 		t.Errorf("default settings = %v, %v", c.Chat.Settings.Map(), err)
 	}
