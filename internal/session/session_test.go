@@ -208,6 +208,7 @@ type fakeSession struct {
 	closed atomic.Bool
 	mu     sync.Mutex
 	texts  []string // what it was sent
+	prios  []agent.Priority
 }
 
 func (s *fakeSession) sent() []string {
@@ -224,7 +225,7 @@ func (s *fakeSession) finish() {
 
 func (s *fakeSession) Send(m agent.Message) error {
 	s.mu.Lock()
-	s.texts = append(s.texts, m.Text)
+	s.texts, s.prios = append(s.texts, m.Text), append(s.prios, m.Priority)
 	s.mu.Unlock()
 	switch m.Text[strings.LastIndex(m.Text, "\n")+1:] { // what was typed, after what the bridge says of it
 	case "long":
@@ -279,7 +280,10 @@ func startWith(t testing.TB, dbPath string, cfg Config) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Priority = agent.Next; cfg.Dir == "" {
+	if cfg.Priority == "" {
+		cfg.Priority = agent.Next
+	}
+	if cfg.Dir == "" {
 		cfg.Dir = "/work"
 	}
 	f := &fixture{chat: newFakeChat(), agent: &fakeAgent{}, store: st, done: make(chan struct{})}
@@ -422,6 +426,23 @@ func TestUnpromptedTurnEndsWithItsProcess(t *testing.T) {
 	f.agent.session(0).events <- agent.Event{Kind: agent.Text, Text: "one more thing"}
 	if v, _ := f.chat.reply(t, 2); v.State != chat.Stopped || v.Text() != "one more thing" {
 		t.Errorf("reply 2 = %+v", v)
+	}
+}
+
+// A process killed from outside is reported with how it ended, and a
+// compaction replaces what the reply showed.
+func TestKilledAndCompacted(t *testing.T) {
+	f := start(t, filepath.Join(t.TempDir(), "db"))
+	defer f.stop()
+
+	f.chat.in <- direct("m1", "long")
+	f.chat.await(t, 1, func(v chat.View) bool { return v.Text() == "working" })
+	f.agent.session(0).events <- agent.Event{Kind: agent.Compacted}
+	f.chat.await(t, 1, func(v chat.View) bool { return v.Text() == "Compacted the conversation." })
+	f.agent.session(0).events <- agent.Event{Kind: agent.Killed, Err: "it was killed (SIGKILL)"}
+	f.agent.session(0).Close()
+	if v, _ := f.chat.reply(t, 1); v.State != chat.Failed || v.Note != "The agent stopped unexpectedly: it was killed (SIGKILL). Send your message again." {
+		t.Errorf("reply after the kill = %+v", v)
 	}
 }
 
@@ -593,6 +614,26 @@ func TestDrain(t *testing.T) {
 	defer f.stop()
 	if v, to := f.chat.reply(t, 1); v.Text() != "hi" || to != "b1" {
 		t.Errorf("reply after restart = %+v to %s", v, to)
+	}
+}
+
+// A message sent during a run goes to the agent with the priority the
+// config names; one that starts a run has none to give.
+func TestPriorityOfAMessageDuringARun(t *testing.T) {
+	for _, p := range []agent.Priority{agent.Next, agent.Now, agent.Later} {
+		f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{Priority: p})
+		f.chat.in <- direct("m1", "long")
+		f.chat.await(t, 1, func(v chat.View) bool { return v.Text() == "working" })
+		f.chat.in <- direct("m2", "long")
+		s := f.agent.session(0)
+		eventually(t, "the second message reaches the agent", func() bool { return len(s.sent()) == 2 })
+		s.mu.Lock()
+		got := slices.Clone(s.prios)
+		s.mu.Unlock()
+		if !slices.Equal(got, []agent.Priority{"", p}) {
+			t.Errorf("with priority %s the messages were sent as %q", p, got)
+		}
+		f.stop()
 	}
 }
 

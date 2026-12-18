@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -123,6 +124,43 @@ cat > /dev/null`)}
 	}
 	if strings.Contains(string(args), "secret") || !strings.Contains(string(args), `"Authorization":"Bearer ${TETHER_TOKEN}"`) {
 		t.Errorf("arguments = %s", args)
+	}
+}
+
+// A message's priority is written on its line as Claude Code reads it, and
+// one sent with Now is marked as a person's.
+func TestSendWritesPriority(t *testing.T) {
+	dir := t.TempDir()
+	s, err := (&Agent{Command: script(t, "#!/bin/sh\ncat > input")}).Start(context.Background(), agent.Options{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for _, p := range []agent.Priority{"", agent.Next, agent.Now, agent.Later} {
+		if err := s.Send(agent.Message{Text: "x", Priority: p}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var lines []string
+	for deadline := time.Now().Add(5 * time.Second); len(lines) < 4 && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		b, _ := os.ReadFile(filepath.Join(dir, "input"))
+		lines = strings.Split(strings.TrimSpace(string(b)), "\n")
+	}
+	var got []string
+	for _, l := range lines {
+		var line struct {
+			Priority string `json:"priority"`
+			Origin   struct {
+				Kind string `json:"kind"`
+			} `json:"origin"`
+		}
+		if err := json.Unmarshal([]byte(l), &line); err != nil {
+			t.Fatalf("line %q: %v", l, err)
+		}
+		got = append(got, line.Priority+"/"+line.Origin.Kind)
+	}
+	if want := []string{"/", "next/", "now/human", "later/"}; !slices.Equal(got, want) {
+		t.Errorf("lines carry %q, want %q", got, want)
 	}
 }
 
