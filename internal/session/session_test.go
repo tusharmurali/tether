@@ -546,6 +546,29 @@ func TestEveryMessageIsAnsweredAsProcessesAreClosed(t *testing.T) {
 	}
 }
 
+// A process asked to close for being idle may have started on a message by
+// the time it hears of it. It then goes on working.
+func TestEvictionSparesAProcessThatIsWorking(t *testing.T) {
+	f := start(t, filepath.Join(t.TempDir(), "db"))
+	defer f.stop()
+
+	f.chat.in <- direct("m1", "long")
+	f.chat.await(t, 1, func(v chat.View) bool { return v.Text() == "working" })
+	f.m.mu.Lock()
+	a := f.m.actors["chat"]
+	f.m.mu.Unlock()
+	a.evict <- struct{}{} // asked while it was idle, heard now
+	f.chat.in <- direct("m2", "/status")
+	f.chat.reply(t, 2) // the actor has taken the request to close by now
+	if f.agent.session(0).closed.Load() {
+		t.Fatal("a working process was closed")
+	}
+	f.agent.session(0).finish()
+	if v, _ := f.chat.reply(t, 1); v.Text() != "working, finished" {
+		t.Errorf("reply = %+v", v)
+	}
+}
+
 func TestQuietConversationStartsFresh(t *testing.T) {
 	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{Rotate: 30 * time.Millisecond})
 	defer f.stop()
