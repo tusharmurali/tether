@@ -162,6 +162,7 @@ The bridge depends on these behaviours of Claude Code and Lark that their docume
 - Lark and Feishu only, and Claude Code only. Both sit behind small interfaces.
 - Two messages sent within the same instant may reach the agent in either order. Lark's long connection does not promise an order.
 - `agent.private` needs Linux and bubblewrap.
+- Lark reads its own tags in an answer, such as `<a>`, `<font>` and `<at>`. One written outside code is not shown, and an unclosed one can hide the text after it. Text in backticks or in a code block is shown as written.
 
 ## Development
 
