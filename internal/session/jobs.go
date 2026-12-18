@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/tusharmurali/tether/internal/chat"
 	"github.com/tusharmurali/tether/internal/sched"
@@ -230,10 +232,11 @@ func (m *Manager) jobsCommand(scope, args string) string {
 }
 
 func upperFirst(s string) string {
-	if s == "" {
+	r, n := utf8.DecodeRuneInString(s)
+	if n == 0 {
 		return s
 	}
-	return strings.ToUpper(s[:1]) + s[1:]
+	return string(unicode.ToUpper(r)) + s[n:]
 }
 
 // The methods below are what a running agent process may ask of the bridge.

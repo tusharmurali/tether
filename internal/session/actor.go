@@ -44,7 +44,8 @@ type actor struct {
 	sess      agent.Session // nil while no process is running
 	from      string        // the sender whose private paths the process sees
 	sessionID string
-	resumed   bool // the process was started from a saved session
+	commands  []string // the commands the agent takes, once it has said
+	resumed   bool     // the process was started from a saved session
 	pending   []sent
 	turn      *turn
 	last      request
@@ -257,7 +258,7 @@ func (a *actor) event(ctx context.Context, ev agent.Event) {
 	}
 	switch ev.Kind {
 	case agent.Started:
-		a.sessionID = ev.SessionID
+		a.sessionID, a.commands = ev.SessionID, ev.Commands
 		a.saveSession()
 	case agent.Text:
 		t := a.begin(ctx)

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -18,9 +19,9 @@ import (
 // December 2026, it also took 2,250 lines but not 2,500, whatever their
 // length.
 const (
-	maxBytes = 16_000 // of an answer
-	maxLines = 1_000
-	maxSteps = 20 // tool calls listed
+	maxCard  = 30_000 // bytes of the card as it is sent
+	maxLines = 1_000  // of an answer
+	maxSteps = 20     // tool calls listed
 	// The latest of the reasoning is shown, up to this much.
 	maxThoughtBytes = 4_000
 	maxThoughtLines = 200
@@ -115,7 +116,10 @@ func card(v chat.View, answer string) string {
 		}
 		elements = append(elements, map[string]any{"tag": "column_set", "columns": columns})
 	}
-	b, _ := json.Marshal(map[string]any{
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false) // a card is not a web page, and escapes count toward its size
+	enc.Encode(map[string]any{
 		"schema": "2.0",
 		"config": map[string]any{
 			"streaming_mode": streams(v),
@@ -123,7 +127,7 @@ func card(v chat.View, answer string) string {
 		},
 		"body": map[string]any{"elements": elements},
 	})
-	return string(b)
+	return strings.TrimSuffix(b.String(), "\n")
 }
 
 // button returns a card element whose press is sent to the bridge with value.
@@ -190,6 +194,13 @@ func thousands(n int) string {
 	return fmt.Sprintf("%.1fk", float64(n)/1000)
 }
 
+// What Lark answers when an answer is written to a card that is no longer
+// streaming.
+const (
+	streamTimedOut = 200850
+	streamClosed   = 300309
+)
+
 // reply is a card the bot posted.
 type reply struct {
 	c      *Chat
@@ -205,7 +216,9 @@ type reply struct {
 // a time while it is being written, and in full across several cards once it
 // is finished.
 func (r *reply) Update(ctx context.Context, v chat.View) error {
-	parts := split(v.Text(), maxBytes, maxLines)
+	parts := split(v.Text(), func(part string) bool {
+		return strings.Count(part, "\n") <= maxLines && len(card(v, answer(v, part))) <= maxCard
+	})
 	if v.State == chat.Running {
 		parts = parts[len(parts)-1:]
 	}
@@ -258,12 +271,18 @@ func (r *reply) show(ctx context.Context, final, streaming bool, content, frame,
 		resp, err := r.c.api.Cardkit.V1.CardElement.Content(ctx, larkcardkit.NewContentCardElementReqBuilder().
 			CardId(r.card).ElementId("answer").
 			Body(larkcardkit.NewContentCardElementReqBodyBuilder().Content(answer).Sequence(r.seq).Build()).Build())
-		if err == nil && resp.Success() {
+		if err != nil {
+			return err
+		}
+		if resp.Success() {
 			r.answer = answer
 			return nil
 		}
-		// Lark ends a card's streaming after ten minutes, and the answer
-		// cannot then be written alone. The whole card is sent.
+		// Lark ends a card's streaming after a time, and the answer cannot
+		// then be written alone. The whole card is sent.
+		if resp.Code != streamTimedOut && resp.Code != streamClosed {
+			return fmt.Errorf("write answer: code %d: %s", resp.Code, resp.Msg)
+		}
 		r.seq++
 	}
 	if r.typing && !streaming {
@@ -290,29 +309,32 @@ func (r *reply) show(ctx context.Context, final, streaming bool, content, frame,
 	return nil
 }
 
-// split cuts text into pieces that each fit a card, at line ends where it can.
-func split(text string, maxBytes, maxLines int) []string {
+// split cuts text into pieces that each fit a card, at line ends where it
+// can. A longer piece must be no likelier to fit than a shorter one.
+func split(text string, fits func(string) bool) []string {
 	var parts []string
-	for {
-		cut, lines := 0, 0
-		for cut < len(text) && lines < maxLines {
-			end := strings.IndexByte(text[cut:], '\n') + 1
-			if end == 0 {
-				end = len(text) - cut
+	for text != "" && !fits(text) {
+		// The lines of text end at these places.
+		var ends []int
+		for i := range len(text) {
+			if text[i] == '\n' {
+				ends = append(ends, i+1)
 			}
-			if cut+end > maxBytes {
-				break
-			}
-			cut, lines = cut+end, lines+1
 		}
-		if cut == len(text) {
-			return append(parts, text)
-		}
-		if cut == 0 { // one line too long for a card
-			for cut = maxBytes; !utf8.RuneStart(text[cut]); cut-- {
+		cut := 0
+		if n := sort.Search(len(ends), func(i int) bool { return !fits(text[:ends[i]]) }); n > 0 {
+			cut = ends[n-1]
+		} else { // one line too long for a card
+			cut = sort.Search(len(text), func(i int) bool { return !fits(text[:i+1]) })
+			for cut > 0 && !utf8.RuneStart(text[cut]) {
+				cut--
 			}
+		}
+		if cut == 0 { // the card is full without it, and Lark will say so
+			break
 		}
 		parts = append(parts, text[:cut])
 		text = text[cut:]
 	}
+	return append(parts, text)
 }

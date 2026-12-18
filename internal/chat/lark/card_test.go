@@ -135,9 +135,9 @@ func TestCard(t *testing.T) {
 // fakeLark answers the API calls a reply makes and keeps them.
 type fakeLark struct {
 	mu     sync.Mutex
-	calls  []string         // "METHOD path", without the query
-	bodies []map[string]any // each call's body
-	refuse func(call string, body map[string]any) bool
+	calls  []string              // "METHOD path", without the query
+	bodies []map[string]any      // each call's body
+	refuse func(call string) int // the code Lark answers a call with, when not 0
 }
 
 func (f *fakeLark) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -152,8 +152,8 @@ func (f *fakeLark) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls, f.bodies = append(f.calls, call), append(f.bodies, body)
-	if f.refuse != nil && f.refuse(call, body) {
-		fmt.Fprint(w, `{"code":230099,"msg":"refused"}`)
+	if f.refuse != nil && f.refuse(call) != 0 {
+		fmt.Fprintf(w, `{"code":%d,"msg":"refused"}`, f.refuse(call))
 		return
 	}
 	fmt.Fprintf(w, `{"code":0,"msg":"ok","data":{"message_id":"om_%d","card_id":"card","image_key":"img_1","file_key":"file_1"}}`, len(f.calls))
@@ -222,12 +222,28 @@ func TestReplyStreamsTheAnswer(t *testing.T) {
 	if body := expect("the answer after a step", written); body["content"] != "One\n\nTwo" || body["sequence"] != 3.0 {
 		t.Errorf("written: %v", body)
 	}
-	// When Lark refuses to write the answer alone, the whole card is sent.
-	f.refuse = func(call string, _ map[string]any) bool { return strings.HasSuffix(call, "/content") }
+	// Once Lark has ended the card's streaming, the whole card is sent.
+	refuse := func(code int) {
+		f.refuse = func(call string) int {
+			if strings.HasSuffix(call, "/content") {
+				return code
+			}
+			return 0
+		}
+	}
+	refuse(streamTimedOut)
 	update(view(chat.Running, chat.Item{Text: "One"}, tool, chat.Item{Text: "Two, three"}))
-	expect("the answer when it cannot be written alone", written, whole)
+	expect("the answer when streaming timed out", written, whole)
+	refuse(streamClosed)
 	update(view(chat.Running, chat.Item{Text: "One"}, tool, chat.Item{Text: "Two, three, four"}))
-	expect("the answer after that", written, whole)
+	expect("the answer when streaming is closed", written, whole)
+	// Any other refusal is an error, and the next view is tried afresh.
+	refuse(200810)
+	if err := r.Update(ctx, view(chat.Running, chat.Item{Text: "One"}, tool, chat.Item{Text: "Two, three, four, five"})); err == nil || !strings.Contains(err.Error(), "200810") {
+		t.Errorf("a refusal for another reason: %v", err)
+	}
+	expect("the answer when Lark refuses it", written)
+	refuse(streamClosed)
 	update(view(chat.Done, chat.Item{Text: "One"}, tool, chat.Item{Text: "Two, three, four."}))
 	body := expect("the finished reply", "PATCH /cardkit/v1/cards/card/settings", whole)
 	card, _ := body["card"].(map[string]any)
@@ -256,6 +272,26 @@ func TestLongAnswerTakesSeveralCards(t *testing.T) {
 	}
 	if calls, _ := f.taken(); len(calls) != 3 {
 		t.Errorf("a finished answer: %q", calls)
+	}
+}
+
+func TestAnswerIsCutToWhatACardHolds(t *testing.T) {
+	// Quotes and line ends take two bytes each in a card.
+	v := chat.View{State: chat.Done, Items: []chat.Item{
+		{Kind: chat.Thought, Text: strings.Repeat(`"`, maxThoughtBytes)},
+		{Text: strings.Repeat(`"<a>" & "b"`+"\n", 3_000)}}}
+	text, fits := v.Text(), func(part string) bool { return len(card(v, answer(v, part))) <= maxCard }
+	parts := split(text, fits)
+	if len(parts) < 3 || strings.Join(parts, "") != text {
+		t.Fatalf("%d parts of %d bytes", len(parts), len(strings.Join(parts, "")))
+	}
+	for i, part := range parts {
+		if c := card(v, answer(v, part)); len(c) > maxCard || !strings.HasSuffix(part, "\n") {
+			t.Errorf("part %d: a card of %d bytes, ending %q", i, len(c), part[len(part)-1:])
+		}
+	}
+	if c := card(v, parts[0]); strings.Contains(c, `\u003c`) || !json.Valid([]byte(c)) {
+		t.Errorf("the card: %.200s", c)
 	}
 }
 

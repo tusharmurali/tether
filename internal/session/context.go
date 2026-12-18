@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -12,10 +13,15 @@ import (
 // inContext returns a chat message's text as the agent is to read it: after
 // who sent it and where, with the IDs the chat knows each by, the message it
 // replies to, and where its attachments were saved. A command for the agent
-// is passed as it is.
+// is passed as it is, for the agent reads one only at the start of a message.
+// Until the agent has said what its commands are, any text that starts with
+// a slash is taken for one.
 func (a *actor) inContext(ctx context.Context, msg chat.Message, text string) string {
-	if strings.HasPrefix(text, "/") {
-		return text
+	if name, ok := strings.CutPrefix(text, "/"); ok {
+		name, _, _ = strings.Cut(name, " ")
+		if a.commands == nil || slices.Contains(a.commands, name) {
+			return text
+		}
 	}
 	if a.quoted[msg.ReplyTo] {
 		msg.ReplyTo = "" // the agent has read it already

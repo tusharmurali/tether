@@ -158,7 +158,7 @@ func (a *fakeAgent) Start(_ context.Context, opts agent.Options) (agent.Session,
 	s := &fakeSession{events: make(chan agent.Event, 64), hold: make(chan struct{})}
 	a.starts = append(a.starts, opts)
 	a.sessions = append(a.sessions, s)
-	s.events <- agent.Event{Kind: agent.Started, SessionID: "session" + string(rune('0'+len(a.starts)))}
+	s.events <- agent.Event{Kind: agent.Started, SessionID: "session" + string(rune('0'+len(a.starts))), Commands: []string{"compact"}}
 	return s, nil
 }
 
@@ -532,6 +532,14 @@ func TestRestartMidRun(t *testing.T) {
 	}
 	if n := len(f.agent.started()); n != 0 {
 		t.Errorf("the cut-off message was run again")
+	}
+}
+
+func TestUpperFirst(t *testing.T) {
+	for in, want := range map[string]string{"": "", "no such job": "No such job", "état": "État"} {
+		if got := upperFirst(in); got != want {
+			t.Errorf("upperFirst(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
 
@@ -1031,13 +1039,18 @@ func TestAgentIsToldWhatAMessageRefersTo(t *testing.T) {
 	ask.ID, ask.Text = "m3", "/compact"
 	f.chat.in <- ask
 	f.chat.reply(t, 3)
+	// Other text that starts with a slash is not a command.
+	ask.ID, ask.Text = "m4", "/usr/lib is gone"
+	f.chat.in <- ask
+	f.chat.reply(t, 4)
 	sent := f.agent.session(0).sent()
-	if len(sent) != 3 || sent[1] != "[From: Ana (ou_ana)]\n[Message: m2]\n[Chat: Platform (chat)]\n[Attached: /media/m1/a.png]\n\nwhy?" || sent[2] != "/compact" {
+	if len(sent) != 4 || sent[1] != "[From: Ana (ou_ana)]\n[Message: m2]\n[Chat: Platform (chat)]\n[Attached: /media/m1/a.png]\n\nwhy?" || sent[2] != "/compact" ||
+		sent[3] != "[From: Ana (ou_ana)]\n[Message: m4]\n[Chat: Platform (chat)]\n[Attached: /media/m1/a.png]\n\n/usr/lib is gone" {
 		t.Errorf("then the agent was sent %q", sent[1:])
 	}
 	f.chat.mu.Lock()
 	defer f.chat.mu.Unlock()
-	if len(f.chat.detailed) != 2 || f.chat.detailed[1].ReplyTo != "" {
+	if len(f.chat.detailed) != 3 || f.chat.detailed[1].ReplyTo != "" {
 		t.Errorf("detail was asked about %+v", f.chat.detailed)
 	}
 }

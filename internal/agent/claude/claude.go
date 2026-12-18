@@ -113,7 +113,7 @@ func (s *session) read(stdout io.Reader) {
 	sc := bufio.NewScanner(stdout)
 	sc.Buffer(make([]byte, 64<<10), 64<<20)
 	for sc.Scan() {
-		if ev, ok := parse(sc.Bytes()); ok {
+		for _, ev := range parse(sc.Bytes()) {
 			s.emit(ev)
 		}
 	}
@@ -244,6 +244,7 @@ type line struct {
 	Result    string   `json:"result"`
 	IsError   bool     `json:"is_error"`
 	Answered  []string `json:"user_message_uuids"`
+	Commands  []string `json:"slash_commands"`
 	Usage     struct {
 		Input      int `json:"input_tokens"`
 		CacheWrite int `json:"cache_creation_input_tokens"`
@@ -284,20 +285,20 @@ func blocks(raw json.RawMessage) []block {
 	return bs
 }
 
-// parse turns one output line into an event. Lines the bridge has no use for
-// report false.
-func parse(b []byte) (agent.Event, bool) {
+// parse turns one output line into its events. Lines the bridge has no use
+// for have none.
+func parse(b []byte) []agent.Event {
 	var l line
 	if json.Unmarshal(b, &l) != nil {
-		return agent.Event{}, false
+		return nil
 	}
 	switch l.Type {
 	case "system":
 		switch l.Subtype {
 		case "init":
-			return agent.Event{Kind: agent.Started, SessionID: l.SessionID}, true
+			return []agent.Event{{Kind: agent.Started, SessionID: l.SessionID, Commands: l.Commands}}
 		case "compact_boundary":
-			return agent.Event{Kind: agent.Compacted}, true
+			return []agent.Event{{Kind: agent.Compacted}}
 		}
 	case "stream_event":
 		// Text and reasoning come from the deltas of the main conversation; a
@@ -307,26 +308,29 @@ func parse(b []byte) (agent.Event, bool) {
 		}
 		switch l.Event.Delta.Type {
 		case "text_delta":
-			return agent.Event{Kind: agent.Text, Text: l.Event.Delta.Text}, true
+			return []agent.Event{{Kind: agent.Text, Text: l.Event.Delta.Text}}
 		case "thinking_delta":
-			return agent.Event{Kind: agent.Thinking, Text: l.Event.Delta.Thinking}, true
+			return []agent.Event{{Kind: agent.Thinking, Text: l.Event.Delta.Thinking}}
 		}
 	case "assistant":
-		// A complete assistant message carries one content block. Text was
-		// already delivered by deltas, so only tool calls are read here.
+		// Text was already delivered by deltas, so only tool calls are read
+		// here.
 		if l.Parent != "" {
 			break
 		}
+		var evs []agent.Event
 		for _, c := range blocks(l.Message.Content) {
 			if c.Type == "tool_use" {
-				return agent.Event{Kind: agent.ToolUse, Tool: c.Name, ToolID: c.ID, ToolInput: c.Input}, true
+				evs = append(evs, agent.Event{Kind: agent.ToolUse, Tool: c.Name, ToolID: c.ID, ToolInput: c.Input})
 			}
 		}
+		return evs
 	case "user":
 		// A tool's result comes back as a user message.
 		if l.Parent != "" {
 			break
 		}
+		var evs []agent.Event
 		for _, c := range blocks(l.Message.Content) {
 			if c.Type != "tool_result" {
 				continue
@@ -340,8 +344,9 @@ func parse(b []byte) (agent.Event, bool) {
 			if c.IsError {
 				ev.Err = "failed"
 			}
-			return ev, true
+			evs = append(evs, ev)
 		}
+		return evs
 	case "result":
 		ev := agent.Event{Kind: agent.TurnEnd, Text: l.Result, SessionID: l.SessionID, Answered: l.Answered,
 			Usage: agent.Usage{InputTokens: l.Usage.Input + l.Usage.CacheWrite + l.Usage.CacheRead,
@@ -349,7 +354,7 @@ func parse(b []byte) (agent.Event, bool) {
 		if l.Subtype != "success" || l.IsError {
 			ev.Err = l.Subtype
 		}
-		return ev, true
+		return []agent.Event{ev}
 	}
-	return agent.Event{}, false
+	return nil
 }

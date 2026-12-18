@@ -27,7 +27,7 @@ type Message struct {
 type Kind int
 
 const (
-	Started    Kind = iota // the session is up; SessionID is set
+	Started    Kind = iota // the session is up; SessionID and Commands are set
 	Text                   // Text holds a piece of the answer
 	Thinking               // Text holds a piece of reasoning
 	ToolUse                // the agent called Tool with ToolInput; ToolID names the call
@@ -45,6 +45,7 @@ type Event struct {
 	ToolID    string
 	ToolInput json.RawMessage
 	SessionID string
+	Commands  []string // Started: the commands the agent takes, named without their slash
 	Err       string
 	Answered  []string // TurnEnd: IDs of the messages this turn answered
 	Usage     Usage    // TurnEnd: what the turn used

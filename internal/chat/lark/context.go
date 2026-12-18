@@ -16,8 +16,8 @@ import (
 	"github.com/tusharmurali/tether/internal/chat"
 )
 
-// names remembers the names of senders and chats, by ID. They are looked up
-// once each: a name that changes is seen after a restart.
+// names remembers the names of senders and chats, by ID. One that is found
+// is not looked up again: a name that changes is seen after a restart.
 type names struct {
 	mu sync.Mutex
 	m  map[string]string
@@ -31,7 +31,7 @@ func (n *names) get(id string, lookup func() (string, error)) (string, error) {
 		return name, nil
 	}
 	name, err := lookup()
-	if err != nil {
+	if err != nil || name == "" {
 		return "", err
 	}
 	n.mu.Lock()

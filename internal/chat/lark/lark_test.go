@@ -4,6 +4,7 @@ import (
 	"io"
 	"log/slog"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -125,6 +126,29 @@ func TestQuote(t *testing.T) {
 	}
 }
 
+func TestNameNotFoundIsLookedUpAgain(t *testing.T) {
+	var n names
+	found := ""
+	lookup := func() (string, error) { return found, nil }
+	if got, _ := n.get("ou_1", lookup); got != "" {
+		t.Errorf("a name not found = %q", got)
+	}
+	found = "Ana"
+	if got, _ := n.get("ou_1", lookup); got != "Ana" {
+		t.Errorf("the name, once it can be found = %q", got)
+	}
+	found = "Bea"
+	if got, _ := n.get("ou_1", lookup); got != "Ana" {
+		t.Errorf("a name found is kept; got %q", got)
+	}
+}
+
+func TestSplitWhenNothingFits(t *testing.T) {
+	if got := split("abc", func(string) bool { return false }); !reflect.DeepEqual(got, []string{"abc"}) {
+		t.Errorf("split = %q", got)
+	}
+}
+
 func TestSplit(t *testing.T) {
 	for _, tc := range []struct {
 		text string
@@ -137,8 +161,10 @@ func TestSplit(t *testing.T) {
 		{"ééééé", []string{"éééé", "é"}},                     // but never inside a character
 		{"a\nb\nc\nd\ne\n", []string{"a\nb\nc\n", "d\ne\n"}}, // and never too many lines
 		{"a\nb\nc\n", []string{"a\nb\nc\n"}},
+		{"abcdefghi\nj", []string{"abcdefgh", "i\nj"}}, // a long line, then the rest
 	} {
-		if got := split(tc.text, 8, 3); !reflect.DeepEqual(got, tc.want) {
+		fits := func(part string) bool { return len(part) <= 8 && strings.Count(part, "\n") <= 3 }
+		if got := split(tc.text, fits); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("split(%q) = %q, want %q", tc.text, got, tc.want)
 		}
 	}
