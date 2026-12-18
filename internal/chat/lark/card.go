@@ -102,10 +102,17 @@ func card(v chat.View, answer string) string {
 		elements = append(elements, map[string]any{"tag": "markdown", "text_size": "notation", "content": strings.Join(footer, " · ")})
 	}
 	if v.State == chat.Running && v.Stop != "" {
-		elements = append(elements, map[string]any{
-			"tag": "button", "size": "small", "text": map[string]any{"tag": "plain_text", "content": "Stop"},
-			"behaviors": []map[string]any{{"type": "callback", "value": map[string]any{"stop": v.Stop}}},
-		})
+		elements = append(elements, button("Stop", "default", map[string]any{"stop": v.Stop}))
+	}
+	if v.Ask != "" {
+		var columns []map[string]any
+		for _, b := range []map[string]any{
+			button("Allow", "primary", map[string]any{"ask": v.Ask, "allow": true}),
+			button("Deny", "default", map[string]any{"ask": v.Ask, "allow": false}),
+		} {
+			columns = append(columns, map[string]any{"tag": "column", "width": "auto", "elements": []map[string]any{b}})
+		}
+		elements = append(elements, map[string]any{"tag": "column_set", "columns": columns})
 	}
 	b, _ := json.Marshal(map[string]any{
 		"schema": "2.0",
@@ -116,6 +123,14 @@ func card(v chat.View, answer string) string {
 		"body": map[string]any{"elements": elements},
 	})
 	return string(b)
+}
+
+// button returns a card element whose press is sent to the bridge with value.
+func button(label, kind string, value map[string]any) map[string]any {
+	return map[string]any{
+		"tag": "button", "type": kind, "size": "small", "text": map[string]any{"tag": "plain_text", "content": label},
+		"behaviors": []map[string]any{{"type": "callback", "value": value}},
+	}
 }
 
 // panel returns a card element that opens and closes over another.

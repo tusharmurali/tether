@@ -78,6 +78,7 @@ type Manager struct {
 	actors  map[string]*actor
 	idle    map[*actor]time.Time // actors with an idle agent process, and since when
 	tokens  map[string]*actor    // by the token given to each running agent process
+	asks    map[string]ask       // the questions waiting for an answer in the chat, by View.Ask
 	running sync.WaitGroup       // actors
 	posting sync.WaitGroup       // replies on their way to the chat
 }
@@ -88,7 +89,7 @@ func NewManager(c chat.Chat, a agent.Agent, s *store.Store, cfg Config, log *slo
 	}
 	m := &Manager{chat: c, agent: a, store: s, log: log,
 		draining: make(chan struct{}), poke: make(chan struct{}, 1), woken: make(chan request, 64),
-		actors: map[string]*actor{}, idle: map[*actor]time.Time{}, tokens: map[string]*actor{}}
+		actors: map[string]*actor{}, idle: map[*actor]time.Time{}, tokens: map[string]*actor{}, asks: map[string]ask{}}
 	m.conf.Store(&cfg)
 	return m
 }
@@ -177,6 +178,10 @@ type request struct {
 }
 
 func (m *Manager) handle(ctx context.Context, msg chat.Message) {
+	if msg.Answer != "" { // one of a reply's allow and deny controls was pressed
+		m.decide(msg)
+		return
+	}
 	if msg.Stop != "" { // a reply's stop control was pressed
 		m.submit(ctx, request{ID: "stop-" + uuid.NewString(), Scope: msg.Stop, Msg: msg, Text: "/stop"})
 		return

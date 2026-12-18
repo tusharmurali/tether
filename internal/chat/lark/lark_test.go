@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 
 	"github.com/tusharmurali/tether/internal/chat"
@@ -66,6 +67,36 @@ func TestMessage(t *testing.T) {
 	}
 	if _, ok := c.message(received("p2p", "sticker", `{"file_key":"k"}`)); ok {
 		t.Error("a sticker was read")
+	}
+}
+
+func TestPressed(t *testing.T) {
+	press := func(value map[string]any) (chat.Message, bool) {
+		return pressed(&callback.CardActionTriggerEvent{Event: &callback.CardActionTriggerRequest{
+			Operator: &callback.Operator{OpenID: "ou_sender"},
+			Action:   &callback.CallBackAction{Value: value},
+			Context:  &callback.Context{OpenMessageID: "om_1", OpenChatID: "oc_1"},
+		}})
+	}
+	from := chat.Message{ID: "om_1", ChatID: "oc_1", SenderID: "ou_sender"}
+	stop, allow, deny := from, from, from
+	stop.Stop = "oc_1"
+	allow.Answer, allow.Allow = "q1", true
+	deny.Answer = "q1"
+	for name, c := range map[string]struct {
+		value map[string]any
+		want  chat.Message
+	}{
+		"stop":  {map[string]any{"stop": "oc_1"}, stop},
+		"allow": {map[string]any{"ask": "q1", "allow": true}, allow},
+		"deny":  {map[string]any{"ask": "q1", "allow": false}, deny},
+	} {
+		if got, ok := press(c.value); !ok || !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s = %+v, %v", name, got, ok)
+		}
+	}
+	if _, ok := press(map[string]any{"other": "x"}); ok {
+		t.Error("a press of some other button was taken")
 	}
 }
 

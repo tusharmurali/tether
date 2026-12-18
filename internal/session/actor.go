@@ -415,6 +415,7 @@ func (a *actor) end() {
 	}
 	close(a.turn.views)
 	a.turn = nil
+	a.m.drop(a)
 }
 
 // answered drops the messages a finished turn answered. A turn that names none

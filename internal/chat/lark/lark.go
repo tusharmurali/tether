@@ -135,18 +135,21 @@ func (c *Chat) React(ctx context.Context, id, emoji string) error {
 	return nil
 }
 
-// pressed converts the press of a card's stop button.
+// pressed converts the press of one of a card's buttons.
 func pressed(ev *callback.CardActionTriggerEvent) (chat.Message, bool) {
 	if ev.Event == nil || ev.Event.Action == nil || ev.Event.Operator == nil || ev.Event.Context == nil {
 		return chat.Message{}, false
 	}
-	stop, _ := ev.Event.Action.Value["stop"].(string)
-	return chat.Message{
+	m := chat.Message{
 		ID:       ev.Event.Context.OpenMessageID,
 		ChatID:   ev.Event.Context.OpenChatID,
 		SenderID: ev.Event.Operator.OpenID,
-		Stop:     stop,
-	}, stop != ""
+	}
+	value := ev.Event.Action.Value
+	m.Stop, _ = value["stop"].(string)
+	m.Answer, _ = value["ask"].(string)
+	m.Allow, _ = value["allow"].(bool)
+	return m, m.Stop != "" || m.Answer != ""
 }
 
 // message converts a Lark event. It reports false for message types the

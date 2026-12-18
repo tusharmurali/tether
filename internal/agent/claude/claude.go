@@ -72,7 +72,8 @@ func (a *Agent) Start(ctx context.Context, opts agent.Options) (agent.Session, e
 		if tools, err = mcpConfig(opts.ToolsURL, opts.ToolsToken); err != nil {
 			return nil, err
 		}
-		args = append(args, "--mcp-config", tools, "--allowedTools", "mcp__"+server)
+		args = append(args, "--mcp-config", tools, "--allowedTools", "mcp__"+server,
+			"--permission-prompt-tool", "mcp__"+server+"__approve")
 	}
 	args = append(args, a.Args...)
 

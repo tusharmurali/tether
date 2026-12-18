@@ -43,6 +43,9 @@ func parts(t *testing.T, content string) (streaming bool, shown []string) {
 					Content string
 					Text    struct{ Content string }
 				}
+				Columns []struct {
+					Elements []struct{ Text struct{ Content string } }
+				}
 			}
 		}
 	}
@@ -53,6 +56,10 @@ func parts(t *testing.T, content string) (streaming bool, shown []string) {
 		switch e.Tag {
 		case "collapsible_panel":
 			shown = append(shown, fmt.Sprintf("panel %s (open %v): %s", e.Header.Title.Content, e.Expanded, e.Elements[0].Content+e.Elements[0].Text.Content))
+		case "column_set":
+			for _, column := range e.Columns {
+				shown = append(shown, "button: "+column.Elements[0].Text.Content)
+			}
 		default:
 			shown = append(shown, e.Tag+": "+e.Content+e.Text.Content)
 		}
@@ -93,7 +100,9 @@ func TestCard(t *testing.T) {
 		"stopped":                {chat.View{State: chat.Stopped, Items: items[1:2]}, false, []string{"markdown: Looking.\n\nStopped."}},
 		"stopped before a word":  {chat.View{State: chat.Stopped}, false, []string{"markdown: Stopped."}},
 		"failed":                 {chat.View{State: chat.Failed, Items: items[1:2], Note: "The run failed: x"}, false, []string{"markdown: Looking.", "div: The run failed: x"}},
-		"not streaming":          {chat.View{Settings: map[string]string{"streaming": "off"}}, false, []string{"markdown: Thinking…"}},
+		"a question": {chat.View{Items: []chat.Item{{Text: "May I use `Bash`?"}}, Note: `{"command":"ls"}`, Ask: "q1"}, false,
+			[]string{"markdown: May I use `Bash`?", `div: {"command":"ls"}`, "button: Allow", "button: Deny"}},
+		"not streaming": {chat.View{Settings: map[string]string{"streaming": "off"}}, false, []string{"markdown: Thinking…"}},
 	} {
 		if streaming, got := elements(t, c.view); streaming != c.streaming || !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: streaming %v, elements:\n%q\nwant\n%q", name, streaming, got, c.want)

@@ -1049,6 +1049,91 @@ func TestStopControl(t *testing.T) {
 	}
 }
 
+func TestPermit(t *testing.T) {
+	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{ToolsURL: "http://tools"})
+	defer f.stop()
+
+	ask := direct("m1", "long")
+	ask.SenderID = "ou_ana"
+	f.chat.in <- ask
+	f.chat.await(t, 1, func(v chat.View) bool { return v.Text() == "working" })
+	token := f.token(t, 0)
+	type verdict struct {
+		allow bool
+		why   string
+	}
+	permit := func() chan verdict {
+		got := make(chan verdict)
+		go func() {
+			allow, why := f.m.Permit(f.ctx, token, "Bash", json.RawMessage(`{"command":"ls"}`))
+			got <- verdict{allow, why}
+		}()
+		return got
+	}
+	asked := func(v chat.View) bool { return v.Ask != "" }
+
+	// The question is put under the message being answered, and only its
+	// sender's answer counts.
+	got := permit()
+	v, to := f.chat.await(t, 2, asked)
+	if to != "m1" || v.Text() != "May I use `Bash`?" || v.Note != "{\n  \"command\": \"ls\"\n}" {
+		t.Errorf("the question = %+v under %s", v, to)
+	}
+	f.chat.in <- chat.Message{ID: "card2", ChatID: "chat", SenderID: "ou_ben", Answer: v.Ask, Allow: true}
+	f.chat.in <- chat.Message{ID: "card2", ChatID: "chat", SenderID: "ou_ana", Answer: v.Ask}
+	if g := <-got; g.allow || g.why != "This was denied in the chat." {
+		t.Errorf("after someone else allowed and the sender denied: %+v", g)
+	}
+	if v, _ := f.chat.reply(t, 2); v.Text() != "May I use `Bash`? Denied." || v.Ask != "" {
+		t.Errorf("the answered question = %+v", v)
+	}
+
+	got = permit()
+	v, _ = f.chat.await(t, 3, asked)
+	f.chat.in <- chat.Message{ID: "card3", ChatID: "chat", SenderID: "ou_ana", Answer: v.Ask, Allow: true}
+	if g := <-got; !g.allow {
+		t.Errorf("after the sender allowed: %+v", g)
+	}
+	if v, _ := f.chat.reply(t, 3); v.Text() != "May I use `Bash`? Allowed." {
+		t.Errorf("the allowed question = %+v", v)
+	}
+
+	// A question still open when the run is stopped is closed.
+	got = permit()
+	v, _ = f.chat.await(t, 4, asked)
+	f.chat.in <- direct("m2", "/stop")
+	if g := <-got; g.allow {
+		t.Errorf("after the run was stopped: %+v", g)
+	}
+	if v, _ := f.chat.reply(t, 4); v.Text() != "May I use `Bash`? Not answered." {
+		t.Errorf("the question left open = %+v", v)
+	}
+	f.chat.in <- chat.Message{ID: "card4", ChatID: "chat", SenderID: "ou_ana", Answer: v.Ask, Allow: true} // too late
+
+	if allow, _ := f.m.Permit(f.ctx, "not-a-token", "Bash", nil); allow {
+		t.Error("a call was allowed without a running agent's token")
+	}
+}
+
+// A run nobody asked for has nobody to answer, so it is not asked.
+func TestPermitInARunNobodyAskedFor(t *testing.T) {
+	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{ToolsURL: "http://tools"})
+	defer f.stop()
+
+	f.m.Wake("e1", "oc_ops", "", "long", false)
+	eventually(t, "the run to start", func() bool {
+		return len(f.agent.started()) == 1 && len(f.agent.session(0).sent()) == 1
+	})
+	if allow, why := f.m.Permit(f.ctx, f.token(t, 0), "Bash", json.RawMessage(`{}`)); allow || !strings.Contains(why, "Nobody asked") {
+		t.Errorf("permit = %v, %q", allow, why)
+	}
+	f.chat.mu.Lock()
+	defer f.chat.mu.Unlock()
+	if len(f.chat.order) != 0 {
+		t.Errorf("%d cards were posted", len(f.chat.order))
+	}
+}
+
 func TestRunNobodyAskedForPostsOnceOrNotAtAll(t *testing.T) {
 	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{ToolsURL: "http://tools", Location: time.UTC})
 	defer f.stop()

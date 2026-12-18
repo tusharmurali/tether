@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -35,6 +36,10 @@ func (b *backend) History(_ context.Context, _, chat string, count int) (string,
 	return strings.TrimSpace(fmt.Sprint(count, " messages ", chat)), nil
 }
 func (b *backend) Quiet(string) (string, error) { return "", errors.New("someone is waiting") }
+func (b *backend) Permit(_ context.Context, token, tool string, input json.RawMessage) (bool, string) {
+	b.asked = append(b.asked, token+" "+tool+" "+string(input))
+	return tool == "Read", "Denied."
+}
 
 // bearer adds a token to each request.
 type bearer string
@@ -77,7 +82,7 @@ func text(res *mcp.CallToolResult) string { return res.Content[0].(*mcp.TextCont
 func TestTools(t *testing.T) {
 	b := &backend{}
 	session := connect(t, b)
-	if got := names(t, session); !slices.Equal(got, []string{"change_job", "list_jobs", "read_messages", "schedule_job", "stay_quiet"}) {
+	if got := names(t, session); !slices.Equal(got, []string{"approve", "change_job", "list_jobs", "read_messages", "schedule_job", "stay_quiet"}) {
 		t.Errorf("tools = %v; the ones with nothing to reach are left out", got)
 	}
 
@@ -108,9 +113,28 @@ func TestTools(t *testing.T) {
 	}
 }
 
+// Claude Code reads the answer to a permission prompt as one block of text.
+func TestApprove(t *testing.T) {
+	b := &backend{}
+	session := connect(t, b)
+	for tool, want := range map[string]string{
+		"Read": `{"behavior":"allow"}`,
+		"Bash": `{"behavior":"deny","message":"Denied."}`,
+	} {
+		res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "approve",
+			Arguments: map[string]any{"tool_name": tool, "input": map[string]any{"x": 1}, "tool_use_id": "toolu_1"}})
+		if err != nil || res.IsError || len(res.Content) != 1 || text(res) != want || res.StructuredContent != nil {
+			t.Errorf("approve %s = %+v, %v; want %s", tool, res, err, want)
+		}
+	}
+	if !slices.Contains(b.asked, `secret Bash {"x":1}`) {
+		t.Errorf("the backend was asked %q", b.asked)
+	}
+}
+
 func TestToolsFollowWhatIsSetUp(t *testing.T) {
 	session := connect(t, &backend{chats: []string{"ops"}})
-	want := []string{"change_job", "list_jobs", "read_messages", "schedule_job", "send_message", "stay_quiet"}
+	want := []string{"approve", "change_job", "list_jobs", "read_messages", "schedule_job", "send_message", "stay_quiet"}
 	if got := names(t, session); !slices.Equal(got, want) {
 		t.Errorf("tools = %v, want %v", got, want)
 	}

@@ -43,6 +43,10 @@ type Message struct {
 	// Stop is set when this is not a message but a press of a reply's stop
 	// control: it holds that reply's View.Stop, and ID names the reply.
 	Stop string
+	// Answer is set when this is a press of one of a reply's allow and deny
+	// controls: it holds that reply's View.Ask, and Allow says which.
+	Answer string
+	Allow  bool
 }
 
 // File is an attachment of a message, not yet fetched.
@@ -119,10 +123,13 @@ type Usage struct {
 type View struct {
 	State State
 	Items []Item // what the agent has written and done so far, in order
-	Note  string // why the run stopped or failed, when there is more to say
+	Note  string // more to say that is not Markdown, such as why the run failed
 	// Stop, when set, has a running reply offer a stop control. Pressing it
 	// is received as a Message whose Stop holds this value.
 	Stop string
+	// Ask, when set, has the reply offer allow and deny controls. Pressing
+	// one is received as a Message whose Answer holds this value.
+	Ask string
 	// Took and Usage are set once the run has ended.
 	Took  time.Duration
 	Usage Usage

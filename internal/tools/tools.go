@@ -5,6 +5,7 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -24,6 +25,9 @@ type Backend interface {
 	Send(ctx context.Context, token, chat, text string) (string, error)
 	History(ctx context.Context, token, chat string, count int) (string, error)
 	Quiet(token string) (string, error)
+	// Permit asks whoever the agent is working for whether it may call a
+	// tool with the input given. If not, it says why.
+	Permit(ctx context.Context, token, tool string, input json.RawMessage) (allow bool, why string)
 }
 
 // Handler serves the tools.
@@ -115,5 +119,26 @@ func server(b Backend, token string) *mcp.Server {
 			return result(b.Send(ctx, token, in.Chat, in.Text))
 		})
 	}
+	// Claude Code, not the agent, calls this one: it is the tool named by
+	// --permission-prompt-tool, which fixes its input and its answer.
+	s.AddTool(&mcp.Tool{
+		Name:        "approve",
+		Description: "Ask in the chat whether a tool call may run.",
+		InputSchema: json.RawMessage(`{"type":"object"}`),
+	}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		var in struct {
+			Tool  string          `json:"tool_name"`
+			Input json.RawMessage `json:"input"`
+		}
+		if err := json.Unmarshal(req.Params.Arguments, &in); err != nil {
+			return nil, err
+		}
+		answer := map[string]string{"behavior": "allow"}
+		if allow, why := b.Permit(ctx, token, in.Tool, in.Input); !allow {
+			answer = map[string]string{"behavior": "deny", "message": why}
+		}
+		text, _ := json.Marshal(answer)
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(text)}}}, nil
+	})
 	return s
 }

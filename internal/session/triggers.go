@@ -1,11 +1,15 @@
 package session
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/google/uuid"
 
 	"github.com/tusharmurali/tether/internal/chat"
 )
@@ -118,6 +122,94 @@ func (m *Manager) Quiet(token string) (string, error) {
 	}
 	a.mute = true
 	return "Nothing will be posted for this run.", nil
+}
+
+// ask is a question waiting for an answer in the chat.
+type ask struct {
+	by      *actor        // whose agent asks
+	from    string        // who may answer
+	allow   chan bool     // takes the answer
+	dropped chan struct{} // closed when the agent's turn ends first
+}
+
+// Permit asks whoever a running agent is working for whether it may call a
+// tool, with allow and deny controls under their message, and waits for the
+// answer. A run nobody asked for has nobody to answer, so it may not.
+func (m *Manager) Permit(ctx context.Context, token, tool string, input json.RawMessage) (bool, string) {
+	m.mu.Lock()
+	a := m.tokens[token]
+	if a == nil || token == "" {
+		m.mu.Unlock()
+		return false, errToken.Error()
+	}
+	if a.unasked {
+		m.mu.Unlock()
+		return false, "Nobody asked for this run, so there is nobody to allow this."
+	}
+	origin, id := a.origin, uuid.NewString()
+	q := ask{by: a, from: origin.SenderID, allow: make(chan bool, 1), dropped: make(chan struct{})}
+	m.asks[id] = q
+	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		delete(m.asks, id)
+		m.mu.Unlock()
+	}()
+	var detail bytes.Buffer
+	if json.Indent(&detail, input, "", "  ") != nil {
+		detail.Write(input)
+	}
+	v := chat.View{Items: []chat.Item{{Text: "May I use `" + tool + "`?"}}, Note: detail.String(), Ask: id}
+	if r := []rune(v.Note); len(r) > 2000 {
+		v.Note = string(r[:2000]) + "…"
+	}
+	reply, err := m.chat.Reply(ctx, origin, v)
+	if err != nil {
+		return false, "The chat could not be asked: " + err.Error()
+	}
+	allow, outcome, why := false, " Not answered.", "Nobody answered in the chat."
+	select {
+	case allow = <-q.allow:
+		outcome, why = " Denied.", "This was denied in the chat."
+		if allow {
+			outcome = " Allowed."
+		}
+	case <-q.dropped:
+	case <-ctx.Done():
+	}
+	v.State, v.Ask = chat.Done, ""
+	v.Items[0].Text += outcome
+	// The agent's call may be gone by now, but the chat is still told.
+	if err := reply.Update(context.WithoutCancel(ctx), v); err != nil {
+		m.log.Error("update question", "err", err)
+	}
+	return allow, why
+}
+
+// drop closes the questions a's agent has waiting, once its turn has ended.
+// Claude Code leaves a question's call open when the turn is stopped.
+func (m *Manager) drop(a *actor) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, q := range m.asks {
+		if q.by == a {
+			close(q.dropped)
+			delete(m.asks, id)
+		}
+	}
+}
+
+// decide takes the press of an allow or deny control. Only the person who
+// was asked may answer.
+func (m *Manager) decide(msg chat.Message) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if q, ok := m.asks[msg.Answer]; ok && q.from == msg.SenderID {
+		select {
+		case q.allow <- msg.Allow:
+		default: // answered already
+		}
+	}
 }
 
 // muted reports whether a's run is to post nothing.

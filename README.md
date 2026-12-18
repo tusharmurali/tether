@@ -8,6 +8,7 @@ It keeps one agent process running per conversation. A second message goes to a 
 
 - One session per chat, and per thread in a chat with threads. A message sent while a run is going reaches the agent in the same run.
 - The reply card appears when the message arrives and fills in as the agent works, with a Stop button while it runs. Each chat or thread chooses what it shows: the tool calls, the reasoning, a footer with the time and tokens used, and whether Lark types the answer out.
+- When the agent needs permission for a tool call, the person it is working for gets Allow and Deny buttons in the chat.
 - The agent can schedule jobs for itself: a reminder, a follow-up or a recurring check.
 - A signed HTTP request to a webhook starts a run in a chat.
 - Access lists say who the bot answers. On Linux with bubblewrap, each sender can have private paths, so a sender's agent sees only that sender's logins.
@@ -127,6 +128,10 @@ A webhook request is signed the way GitHub signs its own: the header `X-Hub-Sign
 The settings `steps`, `reasoning`, `footer` and `streaming` can be set for every chat in `[chat]`, for one chat in `[chats.<id>]`, and from a chat or a thread with `/set`.
 
 `reasoning` shows what the agent reports of its reasoning. Some models report none.
+
+## Permission to use a tool
+
+The agent's permission mode and rules are Claude Code's own: set them in `agent.args` and in Claude Code's settings. When they call for a prompt, the bridge asks in the chat, under the message the agent is answering, and shows the tool and its input. Only the sender of that message can answer. A question still open when the run ends is closed as not answered, and a run that a job or a webhook started is refused, since nobody is there to answer.
 
 ## How the agent uses the bridge
 
