@@ -33,7 +33,9 @@ const most = 1 << 20
 
 // Handler serves POST /webhook/<name> for the given webhooks. A request must
 // carry the HMAC-SHA256 of its body under the webhook's secret, in hex, as
-// the header "X-Hub-Signature-256: sha256=<hex>": the form GitHub sends.
+// the header "X-Hub-Signature-256: sha256=<hex>": the form GitHub sends. One
+// that also carries GitHub's X-GitHub-Delivery header is run once however many
+// times it is delivered.
 func Handler(hooks []Webhook, w Waker) http.Handler {
 	byName := map[string]Webhook{}
 	for _, h := range hooks {
@@ -60,7 +62,11 @@ func Handler(hooks []Webhook, w Waker) http.Handler {
 			http.Error(rw, "missing or wrong signature", http.StatusUnauthorized)
 			return
 		}
-		if err := w.Wake("hook-"+h.Name+"-"+uuid.NewString(), h.Chat, "hook-"+h.Name, h.Prompt+"\n\n"+string(body), h.Fresh); err != nil {
+		id := r.Header.Get("X-GitHub-Delivery")
+		if id == "" {
+			id = uuid.NewString()
+		}
+		if err := w.Wake("hook-"+h.Name+"-"+id, h.Chat, "hook-"+h.Name, h.Prompt+"\n\n"+string(body), h.Fresh); err != nil {
 			http.Error(rw, err.Error(), http.StatusServiceUnavailable)
 			return
 		}

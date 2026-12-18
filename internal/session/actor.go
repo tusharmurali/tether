@@ -83,10 +83,11 @@ func (a *actor) run(ctx context.Context) {
 		}
 		select {
 		case <-ctx.Done():
-			a.cool()
-			if a.turn != nil {
+			if a.turn != nil { // nothing more can be posted
 				close(a.turn.views)
+				a.turn = nil
 			}
+			a.cool()
 			return
 		case <-draining:
 			inbox, draining = nil, nil // finish the running turn and take nothing new
@@ -379,12 +380,17 @@ func (a *actor) resume(ctx context.Context) {
 	}
 }
 
-// cool ends the agent process, if there is one. Its session stays saved, so
-// the next message resumes it.
+// cool ends the agent process, if there is one, and with it a turn that
+// nobody was waiting on. Its session stays saved, so the next message resumes
+// it.
 func (a *actor) cool() {
 	if a.sess != nil {
 		a.sess.Close()
 		a.sess = nil
+	}
+	if a.turn != nil {
+		a.turn.view.State = chat.Stopped
+		a.end()
 	}
 	a.m.gone(a)
 }

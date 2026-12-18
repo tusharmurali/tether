@@ -31,8 +31,6 @@ func (m *Manager) wanted(msg chat.Message) bool {
 	return msg.Mentioned
 }
 
-var errStopping = errors.New("the bridge is stopping")
-
 // Wake has a chat's conversation run a prompt that nobody typed there, such
 // as a webhook's; the answer is posted in the chat as a message of its own.
 // id names the event, so that one delivered twice is run once. With fresh,
@@ -43,11 +41,18 @@ func (m *Manager) Wake(id, chatID, tag, text string, fresh bool) error {
 		req.Scope += "#" + tag
 	}
 	select {
-	case m.woken <- req:
-		return nil
+	case <-m.replayed: // or the start would run what is saved here a second time
 	case <-m.draining:
-		return errStopping
 	}
+	body, _ := json.Marshal(req)
+	if fresh, err := m.store.Accept(req.ID, req.Scope, body); err != nil || !fresh {
+		return err
+	}
+	select {
+	case m.woken <- req:
+	case <-m.draining: // it is saved, and the next start runs it
+	}
+	return nil
 }
 
 // Send posts text in a chat for a running agent: its own chat, or one the

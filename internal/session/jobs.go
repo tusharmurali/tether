@@ -46,7 +46,7 @@ func (m *Manager) keepTime(ctx context.Context) {
 		case <-m.draining:
 			return
 		case req := <-m.woken:
-			m.submit(ctx, req)
+			m.dispatch(ctx, req)
 		case now := <-daily.C:
 			m.prune(now)
 		case <-m.poke:

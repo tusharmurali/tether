@@ -7,12 +7,12 @@ It keeps one agent process running per conversation. A second message goes to a 
 ## What it does
 
 - One session per chat, and per thread in a chat with threads. A message sent while a run is going reaches the agent in the same run.
-- The reply card appears when the message arrives and fills in as the agent works, with a Stop button while it runs. Each chat or thread chooses what it shows: the tool calls, the reasoning, a footer with the time and tokens used, and whether Lark types the answer out.
+- The message gets a reaction when it arrives. The reply card appears with the agent's first output and fills in as the agent works, with a Stop button while it runs. Each chat or thread chooses what it shows: the tool calls, the reasoning, a footer with the time and tokens used, and whether Lark types the answer out.
 - When the agent needs permission for a tool call, the person it is working for gets Allow and Deny buttons in the chat.
 - The agent can schedule jobs for itself: a reminder, a follow-up or a recurring check.
 - A signed HTTP request to a webhook starts a run in a chat.
 - Access lists say who the bot answers. On Linux with bubblewrap, each sender can have private paths, so a sender's agent sees only that sender's logins.
-- Idle processes are closed and resumed on the next message. Stuck and dead runs are stopped and reported. Messages survive a restart.
+- Idle processes are closed and resumed on the next message. A run whose process dies is reported, and `[run]` can set time limits that stop a stuck one. A message or webhook request that arrives during a restart is answered after it.
 - Images, files, audio and video sent to the bot are saved for the agent to open. A message that replies to another, or forwards others, reaches the agent with what it refers to, and with who sent it and in which chat.
 - The agent can post a file or an image from disk in the chat.
 - A long answer continues across several cards.
@@ -60,7 +60,7 @@ To run it as a service on Linux, copy `systemd/tether@.service` to `/etc/systemd
 | `/stop` | Stop the running turn |
 | `/status` | Show the session and what is running |
 | `/jobs` | List jobs; `/jobs pause 3`, `/jobs resume 3`, `/jobs cancel 3` |
-| `/set` | Show or change a setting for this chat or thread: `/set steps collapsed`, `/set footer default` |
+| `/set` | Show or change a setting for this chat or thread: `/set steps collapsed`, `/set footer default`, `/set respond always` |
 
 Anything else that starts with `/` goes to the agent, so its own commands such as `/compact` work.
 
@@ -122,13 +122,14 @@ listen = "127.0.0.1:8787"  # for webhooks; off unless set
 chat = "ops"
 secret_file = "~/.config/tether/ci-secret"
 prompt = "CI sent this event:"
+fresh = false              # true: its runs keep a session of their own, apart from the chat's
 ```
 
-A webhook request is signed the way GitHub signs its own: the header `X-Hub-Signature-256: sha256=<hex>` holds the HMAC-SHA256 of the body under the secret.
+A webhook request is signed the way GitHub signs its own: the header `X-Hub-Signature-256: sha256=<hex>` holds the HMAC-SHA256 of the body under the secret. A request with GitHub's `X-GitHub-Delivery` header runs once, however many times it is delivered.
 
 ## How a reply looks
 
-The settings `steps`, `narration`, `reasoning`, `footer`, `streaming` and `stop` can be set for every chat in `[chat]`, for one chat in `[chats.<id>]`, and from a chat or a thread with `/set`.
+The settings `respond`, `bots`, `steps`, `narration`, `reasoning`, `footer`, `streaming` and `stop` can be set for every chat in `[chat]`, for one chat in `[chats.<id>]`, and from a chat or a thread with `/set`.
 
 The answer is what the agent writes after its last tool call. What it wrote before a call is shown while that call runs, and is then listed with the steps. With `narration = "answer"` all of it stays in the answer.
 

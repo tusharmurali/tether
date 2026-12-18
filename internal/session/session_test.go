@@ -411,6 +411,20 @@ func TestReactionLastsAsLongAsTheWork(t *testing.T) {
 	}
 }
 
+// What the agent writes with nobody waiting is a turn too, and it ends when
+// the process is closed.
+func TestUnpromptedTurnEndsWithItsProcess(t *testing.T) {
+	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{Idle: 300 * time.Millisecond})
+	defer f.stop()
+
+	f.chat.in <- direct("m1", "hello")
+	f.chat.reply(t, 1)
+	f.agent.session(0).events <- agent.Event{Kind: agent.Text, Text: "one more thing"}
+	if v, _ := f.chat.reply(t, 2); v.State != chat.Stopped || v.Text() != "one more thing" {
+		t.Errorf("reply 2 = %+v", v)
+	}
+}
+
 func TestAgentDiesMidTurn(t *testing.T) {
 	f := start(t, filepath.Join(t.TempDir(), "db"))
 	defer f.stop()
@@ -579,6 +593,28 @@ func TestDrain(t *testing.T) {
 	defer f.stop()
 	if v, to := f.chat.reply(t, 1); v.Text() != "hi" || to != "b1" {
 		t.Errorf("reply after restart = %+v to %s", v, to)
+	}
+}
+
+func TestWakeDuringDrain(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "db")
+	f := start(t, db)
+	f.chat.in <- direct("m1", "long")
+	f.chat.await(t, 1, func(v chat.View) bool { return v.Text() == "working" })
+
+	f.m.Drain()
+	if err := f.m.Wake("e1", "oc_ops", "", "hello", false); err != nil {
+		t.Fatalf("an event that arrived during the drain was refused: %v", err)
+	}
+	f.agent.session(0).finish()
+	<-f.done
+	f.stop()
+
+	// The next run answers the event that arrived during the drain.
+	f = start(t, db)
+	defer f.stop()
+	if v, _ := f.chat.reply(t, 1); v.Text() != "hi" {
+		t.Errorf("reply after restart = %+v", v)
 	}
 }
 

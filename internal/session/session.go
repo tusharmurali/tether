@@ -68,6 +68,7 @@ type Manager struct {
 	log   *slog.Logger
 
 	draining chan struct{} // closed by Drain
+	replayed chan struct{} // closed once Run has dealt with what the last Run left
 	drain    sync.Once
 
 	poke  chan struct{} // the jobs changed
@@ -88,8 +89,8 @@ func NewManager(c chat.Chat, a agent.Agent, s *store.Store, cfg Config, log *slo
 		cfg.Location = time.Local
 	}
 	m := &Manager{chat: c, agent: a, store: s, log: log,
-		draining: make(chan struct{}), poke: make(chan struct{}, 1), woken: make(chan request, 64),
-		actors: map[string]*actor{}, idle: map[*actor]time.Time{}, tokens: map[string]*actor{}, asks: map[string]ask{}}
+		draining: make(chan struct{}), replayed: make(chan struct{}), poke: make(chan struct{}, 1), woken: make(chan request, 64),
+		set: map[string]map[string]string{}, actors: map[string]*actor{}, idle: map[*actor]time.Time{}, tokens: map[string]*actor{}, asks: map[string]ask{}}
 	m.conf.Store(&cfg)
 	return m
 }
@@ -122,18 +123,19 @@ func (m *Manager) Run(ctx context.Context) error {
 		case <-receiving.Done():
 		}
 	}()
-	set, err := m.store.Settings()
-	if err != nil {
+	if set, err := m.store.Settings(); err != nil {
 		m.log.Error("load settings", "err", err)
+	} else {
+		m.mu.Lock()
+		m.set = set
+		m.mu.Unlock()
 	}
-	m.mu.Lock()
-	m.set = set
-	m.mu.Unlock()
 	m.prune(time.Now())
 	m.replay(ctx)
+	close(m.replayed)
 	m.running.Go(func() { m.keepTime(ctx) })
 	// Every conversation lives under ctx, whichever call starts it.
-	err = m.chat.Receive(receiving, func(msg chat.Message) { m.handle(ctx, msg) })
+	err := m.chat.Receive(receiving, func(msg chat.Message) { m.handle(ctx, msg) })
 	m.running.Wait()
 	m.posting.Wait()
 	return err

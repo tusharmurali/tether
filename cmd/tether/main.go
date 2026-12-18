@@ -123,7 +123,11 @@ func run(args []string) error {
 	if cfg.HTTP.Listen != "" {
 		srv := &http.Server{Addr: cfg.HTTP.Listen, ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second,
 			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { (*webhook.Load()).ServeHTTP(w, r) })}
-		serve(srv, srv.ListenAndServe)
+		l, err := net.Listen("tcp", cfg.HTTP.Listen)
+		if err != nil {
+			return err
+		}
+		serve(srv, func() error { return srv.Serve(l) })
 	}
 
 	// A hangup signal rereads the config file. What is set up once at the

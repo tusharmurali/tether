@@ -34,7 +34,6 @@ type Agent struct {
 type session struct {
 	cmd    *exec.Cmd
 	stdin  *os.File
-	tools  string // a file holding the MCP config, removed when the process exits
 	events chan agent.Event
 	exited chan struct{}
 	closed chan struct{} // closed by Close: nobody reads events any more
@@ -65,14 +64,14 @@ func (a *Agent) Start(ctx context.Context, opts agent.Options) (agent.Session, e
 	if opts.Prompt != "" {
 		args = append(args, "--append-system-prompt", opts.Prompt)
 	}
-	var tools string
 	if opts.ToolsURL != "" {
-		// In a file, since other users can see a command line.
-		var err error
-		if tools, err = mcpConfig(opts.ToolsURL, opts.ToolsToken); err != nil {
+		config, err := json.Marshal(map[string]any{"mcpServers": map[string]any{server: map[string]any{
+			"type": "http", "url": opts.ToolsURL, "headers": map[string]string{"Authorization": "Bearer ${" + tokenEnv + "}"},
+		}}})
+		if err != nil {
 			return nil, err
 		}
-		args = append(args, "--mcp-config", tools, "--allowedTools", "mcp__"+server,
+		args = append(args, "--mcp-config", string(config), "--allowedTools", "mcp__"+server,
 			"--permission-prompt-tool", "mcp__"+server+"__approve")
 	}
 	args = append(args, a.Args...)
@@ -80,6 +79,9 @@ func (a *Agent) Start(ctx context.Context, opts agent.Options) (agent.Session, e
 	argv := append(slices.Clone(opts.Wrap), command)
 	cmd := exec.Command(argv[0], append(argv[1:], args...)...)
 	cmd.Dir = opts.Dir
+	if opts.ToolsURL != "" {
+		cmd.Env = append(os.Environ(), tokenEnv+"="+opts.ToolsToken)
+	}
 	cmd.Stderr = a.Stderr
 	// Its own process group, so Close can signal the agent and everything it started.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -97,10 +99,9 @@ func (a *Agent) Start(ctx context.Context, opts agent.Options) (agent.Session, e
 	input.Close()
 	if err != nil {
 		stdin.Close()
-		os.Remove(tools)
 		return nil, fmt.Errorf("start %s: %w", command, err)
 	}
-	s := &session{cmd: cmd, stdin: stdin, tools: tools, events: make(chan agent.Event, 256),
+	s := &session{cmd: cmd, stdin: stdin, events: make(chan agent.Event, 256),
 		exited: make(chan struct{}), closed: make(chan struct{}), grace: a.Grace}
 	if s.grace == 0 {
 		s.grace = 10 * time.Second
@@ -121,7 +122,6 @@ func (s *session) read(stdout io.Reader) {
 	}
 	var exit *exec.ExitError
 	err := s.cmd.Wait()
-	os.Remove(s.tools)
 	if errors.As(err, &exit) {
 		// A wrapper reports the kill of what it wraps as an exit status.
 		st, _ := exit.Sys().(syscall.WaitStatus)
@@ -169,18 +169,10 @@ const writeTimeout = 10 * time.Second
 // server is the name the agent knows the bridge's MCP server by.
 const server = "tether"
 
-// mcpConfig writes a file that tells Claude Code where the bridge's tools are.
-func mcpConfig(url, token string) (string, error) {
-	f, err := os.CreateTemp("", "tether-mcp-*.json")
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	err = json.NewEncoder(f).Encode(map[string]any{"mcpServers": map[string]any{server: map[string]any{
-		"type": "http", "url": url, "headers": map[string]string{"Authorization": "Bearer " + token},
-	}}})
-	return f.Name(), err
-}
+// tokenEnv names the environment variable the agent's process holds its
+// token in. Claude Code puts it into the MCP config, which names it, so the
+// token is in no file and on no command line for another process to read.
+const tokenEnv = "TETHER_TOKEN"
 
 func (s *session) Send(m agent.Message) error {
 	line := map[string]any{
@@ -346,8 +338,11 @@ func parse(b []byte) []agent.Event {
 		ev := agent.Event{Kind: agent.TurnEnd, Text: l.Result, SessionID: l.SessionID, Answered: l.Answered,
 			Usage: agent.Usage{InputTokens: l.Usage.Input + l.Usage.CacheWrite + l.Usage.CacheRead,
 				OutputTokens: l.Usage.Output}}
-		if l.Subtype != "success" || l.IsError {
+		switch {
+		case l.Subtype != "success":
 			ev.Err = l.Subtype
+		case l.IsError: // an API error, which the result then describes
+			ev.Err, ev.Text = l.Result, ""
 		}
 		return []agent.Event{ev}
 	}

@@ -46,6 +46,8 @@ func TestParse(t *testing.T) {
 			[]agent.Event{{Kind: agent.Compacted}}},
 		{"result", `{"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"s1","total_cost_usd":0.25,"usage":{"input_tokens":4,"cache_creation_input_tokens":100,"cache_read_input_tokens":1000,"output_tokens":83}}`,
 			[]agent.Event{{Kind: agent.TurnEnd, Text: "done", SessionID: "s1", Usage: agent.Usage{InputTokens: 1104, OutputTokens: 83}}}},
+		{"API error", `{"type":"result","subtype":"success","is_error":true,"result":"Invalid API key","session_id":"s1"}`,
+			[]agent.Event{{Kind: agent.TurnEnd, SessionID: "s1", Err: "Invalid API key"}}},
 		{"interrupted result", `{"type":"result","subtype":"error_during_execution","is_error":true,"result":"","session_id":"s1"}`,
 			[]agent.Event{{Kind: agent.TurnEnd, SessionID: "s1", Err: "error_during_execution"}}},
 		{"other system line", `{"type":"system","subtype":"status"}`, nil},
@@ -96,6 +98,31 @@ func next(t *testing.T, s agent.Session, kind agent.Kind) agent.Event {
 		case <-timeout:
 			t.Fatalf("timed out waiting for event kind %d", kind)
 		}
+	}
+}
+
+// The token reaches the agent in its environment alone: a command line and a
+// file can be read by other processes of the same user.
+func TestToolsTokenIsOnlyInTheEnvironment(t *testing.T) {
+	dir := t.TempDir()
+	a := &Agent{Command: script(t, `#!/bin/sh
+printf '%s' "$*" > args
+echo '{"type":"system","subtype":"init","session_id":"'"$TETHER_TOKEN"'"}'
+cat > /dev/null`)}
+	s, err := a.Start(context.Background(), agent.Options{Dir: dir, ToolsURL: "http://127.0.0.1:1/mcp", ToolsToken: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if ev := next(t, s, agent.Started); ev.SessionID != "secret" {
+		t.Errorf("the agent's environment has the token %q", ev.SessionID)
+	}
+	args, err := os.ReadFile(filepath.Join(dir, "args"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(args), "secret") || !strings.Contains(string(args), `"Authorization":"Bearer ${TETHER_TOKEN}"`) {
+		t.Errorf("arguments = %s", args)
 	}
 }
 
