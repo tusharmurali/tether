@@ -946,36 +946,6 @@ func TestReload(t *testing.T) {
 	}
 }
 
-func TestHooks(t *testing.T) {
-	dir := t.TempDir()
-	out := filepath.Join(dir, "events")
-	hook := "cat >> " + out
-	f := startWith(t, filepath.Join(dir, "db"), Config{Dir: dir, Hooks: map[string]string{"message": hook, "run_end": hook}})
-	m := direct("m1", "hello")
-	m.SenderID = "ou_1"
-	f.chat.in <- m
-	f.chat.reply(t, 1)
-	defer f.stop()
-	var b []byte
-	eventually(t, "both hooks ran", func() bool {
-		b, _ = os.ReadFile(out)
-		return strings.Count(string(b), "\n") == 2
-	})
-	var events []map[string]any
-	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
-		var ev map[string]any
-		if err := json.Unmarshal([]byte(line), &ev); err != nil {
-			t.Fatalf("hook input %q: %v", line, err)
-		}
-		events = append(events, ev)
-	}
-	slices.SortFunc(events, func(a, b map[string]any) int { return strings.Compare(a["event"].(string), b["event"].(string)) })
-	if len(events) != 2 || events[0]["event"] != "message" || events[0]["text"] != "hello" || events[0]["sender"] != "ou_1" ||
-		events[1]["event"] != "run_end" || events[1]["state"] != "done" || events[1]["id"] != "m1" {
-		t.Errorf("events = %v", events)
-	}
-}
-
 func TestQuietConversationIsForgotten(t *testing.T) {
 	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{Idle: 30 * time.Millisecond})
 	defer f.stop()

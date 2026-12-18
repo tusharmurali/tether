@@ -137,11 +137,6 @@ spare = 1                  # worktrees kept ready ahead of need
 dir = ""                   # inside state by default
 keep = "72h"               # removed this long after last use, unless it has uncommitted changes
 min_free_gb = 0            # no spare is made below this much free disk
-
-[hook]
-message = ""               # shell commands; the event arrives as one line of JSON on stdin
-run_start = ""
-run_end = ""
 ```
 
 A webhook request is signed the way GitHub signs its own: the header `X-Hub-Signature-256: sha256=<hex>` holds the HMAC-SHA256 of the body under the secret. A request that repeats an `X-GitHub-Delivery` value is run once.

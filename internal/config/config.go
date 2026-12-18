@@ -32,11 +32,8 @@ type Config struct {
 	Job     map[string]Job     `toml:"job"`
 	// Repo lists git repositories, by name, that an agent can get a
 	// worktree of its own of, ready to work in.
-	Repo map[string]Repo `toml:"repo"`
-	// Hook names a shell command to run on an event: "message", "run_start"
-	// or "run_end". The event arrives as one line of JSON on its input.
-	Hook      map[string]string `toml:"hook"`
-	Worktrees Worktrees         `toml:"worktrees"`
+	Repo      map[string]Repo `toml:"repo"`
+	Worktrees Worktrees       `toml:"worktrees"`
 	// State is the directory for the bridge's database and lock file.
 	State string `toml:"state"`
 	// Timezone is the zone job times are read and shown in, such as
@@ -293,11 +290,6 @@ func (c Config) check() error {
 	for key, allowed := range chat.Settings {
 		if v := c.Chat.Settings.Map()[key]; !slices.Contains(allowed, v) {
 			return fmt.Errorf("chat.%s is %q; it must be one of: %s", key, v, strings.Join(allowed, ", "))
-		}
-	}
-	for event := range c.Hook {
-		if !slices.Contains([]string{"message", "run_start", "run_end"}, event) {
-			return fmt.Errorf("hook.%s: there is no such event; there are message, run_start and run_end", event)
 		}
 	}
 	names := map[string]bool{}

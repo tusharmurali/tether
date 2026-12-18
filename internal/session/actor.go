@@ -221,7 +221,6 @@ func (a *actor) send(ctx context.Context, req request, text string) {
 	a.heard = time.Now()
 	a.pending = append(a.pending, sent{m.ID, req, a.heard})
 	a.m.busy(a, req)
-	a.m.hook(ctx, "run_start", req, "", 0)
 	if a.turn == nil {
 		a.begin(ctx) // the reply is posted now, so that the answer only has to fill it in
 		a.show()
@@ -305,7 +304,7 @@ func (a *actor) event(ctx context.Context, ev agent.Event) {
 		}
 		a.stopping = false
 		a.m.log.Info("turn", "scope", a.scope, "first", t.first.Sub(t.asked), "total", time.Since(t.asked))
-		a.end(ctx)
+		a.end()
 		a.answered(ctx, ev.Answered)
 	}
 }
@@ -342,7 +341,7 @@ func (a *actor) close(ctx context.Context, state chat.State, why string) {
 	if a.turn != nil || len(a.pending) > 0 {
 		t := a.begin(ctx)
 		t.view.State, t.view.Note = state, why
-		a.end(ctx)
+		a.end()
 	}
 	a.cool()
 	for _, p := range a.pending {
@@ -405,21 +404,12 @@ func (a *actor) show() {
 }
 
 // end shows the current reply a last time and closes the turn.
-func (a *actor) end(ctx context.Context) {
-	req, asked := a.last, a.turn.asked
-	if len(a.pending) > 0 {
-		req = a.pending[0].req
-	}
-	state := "done"
-	if a.turn.view.State == chat.Failed {
-		state = "failed"
-	}
+func (a *actor) end() {
 	// Whatever tool calls were still out have ended with the run.
 	for i, item := range a.turn.view.Items {
 		a.turn.view.Items[i].Done = item.Kind == chat.Tool
 	}
-	a.turn.view.Took = time.Since(asked)
-	a.m.hook(ctx, "run_end", req, state, a.turn.view.Took)
+	a.turn.view.Took = time.Since(a.turn.asked)
 	if !a.m.muted(a) {
 		a.show()
 	}

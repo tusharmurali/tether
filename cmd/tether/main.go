@@ -242,7 +242,6 @@ func sessionConfig(cfg config.Config, toolsURL string, lease func(ctx context.Co
 		Prompt:         "You are reached through tether, a chat bridge: what you answer is posted in a chat.",
 		Settings:       cfg.Chat.Settings.Map(),
 		Chats:          map[string]session.Chat{},
-		Hooks:          cfg.Hook,
 		Talk:           cfg.Access.Talk,
 		Operate:        cfg.Access.Operate,
 		Private:        cfg.Agent.Private,

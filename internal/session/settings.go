@@ -1,15 +1,10 @@
 package session
 
 import (
-	"bytes"
-	"context"
-	"encoding/json"
 	"fmt"
 	"maps"
-	"os/exec"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/tusharmurali/tether/internal/chat"
 )
@@ -82,38 +77,4 @@ func (m *Manager) setCommand(msg chat.Message, args string) string {
 		where = "thread"
 	}
 	return fmt.Sprintf("%s is now %s in this %s.", key, m.setting(msg, key), where)
-}
-
-// hook runs the shell command set for an event, if there is one, handing it
-// the event as one line of JSON on its input. Nothing waits for it. The events are
-// "message" (one was taken), "run_start" (the agent was given one) and
-// "run_end" (a turn finished, with its state and how long it took).
-func (m *Manager) hook(ctx context.Context, event string, req request, state string, took time.Duration) {
-	command := m.cfg().Hooks[event]
-	if command == "" {
-		return
-	}
-	input, _ := json.Marshal(struct {
-		Event   string  `json:"event"`
-		ID      string  `json:"id"`
-		Chat    string  `json:"chat"`
-		Thread  string  `json:"thread,omitempty"`
-		Sender  string  `json:"sender,omitempty"`
-		Text    string  `json:"text"`
-		Unasked bool    `json:"unasked,omitempty"` // a job's or webhook's prompt
-		State   string  `json:"state,omitempty"`   // run_end: "done" or "failed"
-		Seconds float64 `json:"seconds,omitempty"` // run_end
-	}{event, req.ID, req.Msg.ChatID, req.Msg.ThreadID, req.Msg.SenderID, req.Text, req.Unasked, state, took.Seconds()})
-	m.posting.Add(1)
-	go func() {
-		defer m.posting.Done()
-		limited, cancel := context.WithTimeout(ctx, time.Minute)
-		defer cancel()
-		cmd := exec.CommandContext(limited, "sh", "-c", command)
-		cmd.Dir = m.cfg().Dir
-		cmd.Stdin = bytes.NewReader(append(input, '\n'))
-		if out, err := cmd.CombinedOutput(); err != nil {
-			m.log.Error("hook", "event", event, "err", err, "output", string(out))
-		}
-	}()
 }

@@ -104,15 +104,15 @@ func TestRepos(t *testing.T) {
 	}
 }
 
-func TestDisplayAndHooks(t *testing.T) {
+func TestDisplay(t *testing.T) {
 	const lark = "[lark]\napp_id = \"a\"\napp_secret_file = \"s\"\n"
-	c, err := Load(write(t, lark+"[chat]\nsteps = \"off\"\n[chats.oc_1]\nreasoning = \"open\"\n[hook]\nrun_end = \"logger done\"\n"))
+	c, err := Load(write(t, lark+"[chat]\nsteps = \"off\"\n[chats.oc_1]\nreasoning = \"open\"\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	own := c.Chats["oc_1"].Settings.Map()
-	if c.Chat.Steps != "off" || own["reasoning"] != "open" || own["steps"] != "" || c.Hook["run_end"] != "logger done" {
-		t.Errorf("chat = %+v, chats = %+v, hook = %v", c.Chat, c.Chats, c.Hook)
+	if c.Chat.Steps != "off" || own["reasoning"] != "open" || own["steps"] != "" {
+		t.Errorf("chat = %+v, chats = %+v", c.Chat, c.Chats)
 	}
 	c, err = Load(write(t, lark))
 	want := map[string]string{"respond": "mention", "bots": "ignore", "steps": "open", "reasoning": "off", "footer": "off", "streaming": "off"}
@@ -122,7 +122,6 @@ func TestDisplayAndHooks(t *testing.T) {
 	for body, want := range map[string]string{
 		"[chat]\nsteps = \"loud\"\n":       "chat.steps",
 		"[chats.oc_1]\nsteps = \"loud\"\n": "chats.oc_1.steps",
-		"[hook]\nrun_stop = \"x\"\n":       "no such event",
 	} {
 		if _, err := Load(write(t, lark+body)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: %v", body, err)

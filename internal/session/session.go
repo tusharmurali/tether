@@ -54,7 +54,6 @@ type Config struct {
 
 	Settings map[string]string // the general value of each of Settings
 	Chats    map[string]Chat   // what single chats have of their own, by chat ID
-	Hooks    map[string]string // shell commands run on events; see hook
 	Reach    []string          // IDs of the chats an agent may read and post in besides its own
 	Jobs     []Job             // jobs the bridge's owner set
 }
@@ -214,7 +213,6 @@ func (m *Manager) submit(ctx context.Context, req request) {
 		return
 	}
 	if fresh {
-		m.hook(ctx, "message", req, "", 0)
 		m.dispatch(ctx, req)
 	}
 }
