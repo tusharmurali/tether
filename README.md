@@ -128,7 +128,7 @@ A webhook request is signed the way GitHub signs its own: the header `X-Hub-Sign
 
 The settings `steps`, `reasoning`, `footer` and `streaming` can be set for every chat in `[chat]`, for one chat in `[chats.<id>]`, and from a chat or a thread with `/set`.
 
-`reasoning` shows what the agent reports of its reasoning. Some models report none.
+`reasoning` shows what the agent reports of its reasoning. Claude Code reports it only when its own settings have `"showThinkingSummaries": true`, and some models report none.
 
 ## Permission to use a tool
 
