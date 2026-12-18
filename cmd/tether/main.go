@@ -180,6 +180,8 @@ func configPath(command string, args []string) (string, error) {
 	return *path, nil
 }
 
+var errRunning = errors.New("another bridge is running")
+
 // lock makes this process the only bridge using a state directory.
 func lock(state string) (unlock func(), err error) {
 	f, err := os.OpenFile(filepath.Join(state, "tether.lock"), os.O_CREATE|os.O_RDWR, 0o600)
@@ -188,7 +190,10 @@ func lock(state string) (unlock func(), err error) {
 	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		f.Close()
-		return nil, fmt.Errorf("another bridge is running on %s", state)
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			err = fmt.Errorf("%w on %s", errRunning, state)
+		}
+		return nil, err
 	}
 	return func() { f.Close() }, nil
 }

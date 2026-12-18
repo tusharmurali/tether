@@ -146,6 +146,17 @@ The bridge gives each agent process an MCP server with these tools, limited to t
 | `stay_quiet` (a job's or webhook's run posts nothing) | always |
 | `send_message` | `chat.reach` lists a chat |
 
+## What is not documented
+
+The bridge depends on these behaviours of Claude Code and Lark that their documentation does not state. All but the last were seen to work in December 2026, on Claude Code 2.1.352.
+
+- Claude Code reports its reasoning in a headless run when `showThinkingSummaries` is set. Its documentation describes the setting for interactive sessions.
+- Claude Code stops a turn when it reads `{"type":"control_request","request":{"subtype":"interrupt"}}` on its input. The Agent SDK sends this line; the command line's documentation does not describe it.
+- Claude Code takes an input message without `parent_tool_use_id`, which the documented message type lists as required.
+- Claude Code calls the permission prompt tool with the fields `tool_name` and `input`.
+- Lark takes a card of 2,250 lines and refuses one of 2,500. The bridge keeps an answer to 1,000 lines a card.
+- Lark takes an `.opus` or `.mp4` upload in a file message. Its documentation pairs those uploads with audio and video messages, and the bridge has not been tried with one.
+
 ## Limits
 
 - Lark and Feishu only, and Claude Code only. Both sit behind small interfaces.

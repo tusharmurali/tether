@@ -73,11 +73,14 @@ func doctor(args []string) error {
 		_, err := exec.LookPath("bwrap")
 		check("bubblewrap, for agent.private", err)
 	}
-	if unlock, err := lock(cfg.State); err == nil {
+	switch unlock, err := lock(cfg.State); {
+	case err == nil:
 		unlock()
 		fmt.Println("note  the bridge is not running")
-	} else {
+	case errors.Is(err, errRunning):
 		fmt.Println("note  the bridge is running")
+	default:
+		check("lock on the state directory", err)
 	}
 	if failed {
 		return errors.New("some checks failed")
