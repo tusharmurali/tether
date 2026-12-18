@@ -1045,7 +1045,7 @@ func TestAgentIsToldWhatAMessageRefersTo(t *testing.T) {
 		Files: []chat.File{{Key: "k", Kind: "image"}}}
 	f.chat.in <- ask
 	f.chat.reply(t, 1)
-	want := "[From: Ana (ou_ana)]\n[Chat: Platform]\n[In reply to this message from Sam:]\n> the build\n> is red\n" +
+	want := "[From: Ana (ou_ana)]\n[Message: m1]\n[Chat: Platform (chat)]\n[In reply to this message from Sam:]\n> the build\n> is red\n" +
 		"> [Attached: /media/m0/log.txt]\n[Attached: /media/m1/a.png]\n\nwhy?"
 	if sent := f.agent.session(0).sent(); len(sent) != 1 || sent[0] != want {
 		t.Errorf("the agent was sent\n%q\nwant\n%q", sent, want)
@@ -1060,7 +1060,7 @@ func TestAgentIsToldWhatAMessageRefersTo(t *testing.T) {
 	f.chat.in <- ask
 	f.chat.reply(t, 3)
 	sent := f.agent.session(0).sent()
-	if len(sent) != 3 || sent[1] != "[From: Ana (ou_ana)]\n[Chat: Platform]\n[Attached: /media/m1/a.png]\n\nwhy?" || sent[2] != "/compact" {
+	if len(sent) != 3 || sent[1] != "[From: Ana (ou_ana)]\n[Message: m2]\n[Chat: Platform (chat)]\n[Attached: /media/m1/a.png]\n\nwhy?" || sent[2] != "/compact" {
 		t.Errorf("then the agent was sent %q", sent[1:])
 	}
 	f.chat.mu.Lock()

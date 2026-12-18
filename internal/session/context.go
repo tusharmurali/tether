@@ -10,8 +10,9 @@ import (
 )
 
 // inContext returns a chat message's text as the agent is to read it: after
-// who sent it and where, the message it replies to, and where its
-// attachments were saved. A command for the agent is passed as it is.
+// who sent it and where, with the IDs the chat knows each by, the message it
+// replies to, and where its attachments were saved. A command for the agent
+// is passed as it is.
 func (a *actor) inContext(ctx context.Context, msg chat.Message, text string) string {
 	if strings.HasPrefix(text, "/") {
 		return text
@@ -44,9 +45,10 @@ func compose(text string, msg chat.Message, d chat.Detail) string {
 	}
 	if msg.SenderID != "" {
 		fmt.Fprintf(&b, "[From: %s]\n", strings.TrimSpace(d.Sender+" ("+msg.SenderID+")"))
+		fmt.Fprintf(&b, "[Message: %s]\n", msg.ID)
 	}
-	if d.Chat != "" {
-		fmt.Fprintf(&b, "[Chat: %s]\n", d.Chat)
+	if !msg.Direct {
+		fmt.Fprintf(&b, "[Chat: %s]\n", strings.TrimSpace(d.Chat+" ("+msg.ChatID+")"))
 	}
 	if q := d.ReplyTo; q != nil {
 		fmt.Fprintf(&b, "[In reply to this message from %s:]\n", q.Sender)
