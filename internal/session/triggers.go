@@ -55,19 +55,29 @@ func (m *Manager) Send(ctx context.Context, token, target, text string) (string,
 	if strings.TrimSpace(text) == "" {
 		return "", errors.New("there is no text to send")
 	}
+	id, err := m.reach(origin, target)
+	if err != nil {
+		return "", err
+	}
+	if _, err := m.chat.Send(ctx, id, chat.Say(text)); err != nil {
+		return "", err
+	}
+	return "Sent.", nil
+}
+
+// reach returns the ID of the chat an agent working for origin names, by ID
+// or by name, if it may read and post there.
+func (m *Manager) reach(origin chat.Message, target string) (string, error) {
 	id := target
 	for chatID, c := range m.cfg().Chats {
 		if c.Name == target {
 			id = chatID
 		}
 	}
-	if id != origin.ChatID && !slices.Contains(m.cfg().SendTo, id) {
-		return "", fmt.Errorf("the bridge is not set up to post in %q", target)
+	if id != origin.ChatID && !slices.Contains(m.cfg().Reach, id) {
+		return "", fmt.Errorf("the bridge is not set up to reach %q", target)
 	}
-	if _, err := m.chat.Send(ctx, id, chat.Say(text)); err != nil {
-		return "", err
-	}
-	return "Sent.", nil
+	return id, nil
 }
 
 // Worktree returns the path of a worktree of a repository for a running
@@ -84,13 +94,20 @@ func (m *Manager) Worktree(ctx context.Context, token, repo string) (string, err
 }
 
 // History returns the latest messages of a running agent's chat or thread,
-// one per line, oldest first.
-func (m *Manager) History(ctx context.Context, token string, count int) (string, error) {
+// or of another chat the bridge's owner listed, one per line, oldest first.
+func (m *Manager) History(ctx context.Context, token, target string, count int) (string, error) {
 	origin, err := m.origin(token)
 	if err != nil {
 		return "", err
 	}
-	quotes, err := m.chat.History(ctx, origin.ChatID, origin.ThreadID, min(max(count, 1), 50))
+	chatID, threadID := origin.ChatID, origin.ThreadID
+	if target != "" {
+		if chatID, err = m.reach(origin, target); err != nil {
+			return "", err
+		}
+		threadID = ""
+	}
+	quotes, err := m.chat.History(ctx, chatID, threadID, min(max(count, 1), 50))
 	if err != nil {
 		return "", err
 	}
@@ -124,11 +141,11 @@ func (m *Manager) muted(a *actor) bool {
 }
 
 // Offers says what the agents' tools can reach: the time zone schedules are
-// read in, the chats an agent may post in besides its own, and the
+// read in, the chats an agent may read and post in besides its own, and the
 // repositories it may get a worktree of.
 func (m *Manager) Offers() (zone string, chats, repos []string) {
 	cfg := m.cfg()
-	for _, id := range cfg.SendTo {
+	for _, id := range cfg.Reach {
 		if name := cfg.Chats[id].Name; name != "" {
 			id = name
 		}

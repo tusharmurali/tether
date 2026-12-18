@@ -688,7 +688,7 @@ func TestWhichMessagesAreAnswered(t *testing.T) {
 
 func TestWakeAndSend(t *testing.T) {
 	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{ToolsURL: "http://tools",
-		Chats: map[string]Chat{"oc_ops": {Name: "ops"}}, SendTo: []string{"oc_ops"}})
+		Chats: map[string]Chat{"oc_ops": {Name: "ops"}, "oc_dev": {Name: "dev"}}, Reach: []string{"oc_ops", "oc_dev"}})
 	defer f.stop()
 
 	// A prompt from outside is run in the chat and answered there as a new message.
@@ -727,6 +727,14 @@ func TestWakeAndSend(t *testing.T) {
 	}
 	if _, err := f.m.Send(ctx, token, "ops", " "); err == nil {
 		t.Error("an empty message was posted")
+	}
+
+	// It may read the chats listed too, and no others.
+	if out, err := f.m.History(ctx, token, "dev", 5); err != nil || !strings.HasSuffix(out, " Ana: 5 asked of oc_dev\n") {
+		t.Errorf("history of a listed chat = %q, %v", out, err)
+	}
+	if _, err := f.m.History(ctx, token, "oc_other", 5); err == nil {
+		t.Error("the agent read a chat that is not listed")
 	}
 }
 
@@ -1133,7 +1141,7 @@ func TestRunNobodyAskedForPostsOnceOrNotAtAll(t *testing.T) {
 	if _, err := f.m.Quiet(f.token(t, 0)); err == nil {
 		t.Error("a run someone is waiting on was allowed to stay quiet")
 	}
-	if out, err := f.m.History(f.ctx, f.token(t, 0), 500); err != nil || out != "2026-01-02 15:04 Ana: 50 asked of oc_ops\n" {
+	if out, err := f.m.History(f.ctx, f.token(t, 0), "", 500); err != nil || out != "2026-01-02 15:04 Ana: 50 asked of oc_ops\n" {
 		t.Errorf("history = %q, %v", out, err)
 	}
 	f.agent.session(0).finish()

@@ -146,7 +146,7 @@ func TestTriggers(t *testing.T) {
 	const lark = "[lark]\napp_id = \"a\"\napp_secret_file = \"s\"\n"
 	c, err := Load(write(t, lark+`
 [chat]
-send_to = ["ops"]
+reach = ["ops"]
 
 [chats.oc_1]
 name = "ops"

@@ -251,8 +251,8 @@ func sessionConfig(cfg config.Config, toolsURL string, lease func(ctx context.Co
 	for id, c := range cfg.Chats {
 		sc.Chats[id] = session.Chat{Name: c.Name, Settings: c.Settings.Map()}
 	}
-	for _, ref := range cfg.Chat.SendTo {
-		sc.SendTo = append(sc.SendTo, cfg.ChatID(ref))
+	for _, ref := range cfg.Chat.Reach {
+		sc.Reach = append(sc.Reach, cfg.ChatID(ref))
 	}
 	for name, j := range cfg.Job {
 		sc.Jobs = append(sc.Jobs, session.Job{Name: name, Chat: cfg.ChatID(j.Chat), Schedule: j.Schedule,

@@ -55,7 +55,7 @@ type Config struct {
 	Settings map[string]string // the general value of each of Settings
 	Chats    map[string]Chat   // what single chats have of their own, by chat ID
 	Hooks    map[string]string // shell commands run on events; see hook
-	SendTo   []string          // IDs of the chats an agent may post in besides its own
+	Reach    []string          // IDs of the chats an agent may read and post in besides its own
 	Jobs     []Job             // jobs the bridge's owner set
 }
 

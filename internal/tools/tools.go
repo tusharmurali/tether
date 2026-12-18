@@ -16,7 +16,8 @@ import (
 // returns text for the agent.
 type Backend interface {
 	// Offers says what the tools can reach: the time zone schedules are read
-	// in, the chats an agent may post in, and the repositories it may get a
+	// in, the chats an agent may read and post in besides its own, and the
+	// repositories it may get a
 	// worktree of.
 	Offers() (zone string, chats, repos []string)
 	AddJob(token, schedule, prompt string, fresh bool) (string, error)
@@ -24,7 +25,7 @@ type Backend interface {
 	ChangeJob(token, verb string, id int64) (string, error)
 	Send(ctx context.Context, token, chat, text string) (string, error)
 	Worktree(ctx context.Context, token, repo string) (string, error)
-	History(ctx context.Context, token string, count int) (string, error)
+	History(ctx context.Context, token, chat string, count int) (string, error)
 	Quiet(token string) (string, error)
 }
 
@@ -80,18 +81,23 @@ func server(b Backend, token string) *mcp.Server {
 	}, func(_ context.Context, _ *mcp.CallToolRequest, in change) (*mcp.CallToolResult, any, error) {
 		return result(b.ChangeJob(token, in.Action, in.ID))
 	})
+	others := ""
+	if len(chats) > 0 {
+		others = " The other chats you may read and post in: " + strings.Join(chats, ", ") + "."
+	}
 	type history struct {
-		Count int `json:"count,omitempty" jsonschema:"how many of the latest messages to read, up to 50; 20 if left out"`
+		Chat  string `json:"chat,omitempty" jsonschema:"another chat to read; this one if left out"`
+		Count int    `json:"count,omitempty" jsonschema:"how many of the latest messages to read, up to 50; 20 if left out"`
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "read_messages",
 		Description: "Read the latest messages of this chat, or of this thread if you are in one, including ones not addressed to you. " +
-			"Use it when a message refers to something said earlier that you have not seen.",
+			"Use it when a message refers to something said earlier that you have not seen." + others,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in history) (*mcp.CallToolResult, any, error) {
 		if in.Count == 0 {
 			in.Count = 20
 		}
-		return result(b.History(ctx, token, in.Count))
+		return result(b.History(ctx, token, in.Chat, in.Count))
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "stay_quiet",
@@ -106,9 +112,8 @@ func server(b Backend, token string) *mcp.Server {
 			Text string `json:"text" jsonschema:"the message, in Markdown"`
 		}
 		mcp.AddTool(s, &mcp.Tool{
-			Name: "send_message",
-			Description: "Post a message in another chat. Your answer is always posted in this chat by itself. " +
-				"The chats you may post in: " + strings.Join(chats, ", ") + ".",
+			Name:        "send_message",
+			Description: "Post a message in another chat. Your answer is always posted in this chat by itself." + others,
 		}, func(ctx context.Context, _ *mcp.CallToolRequest, in message) (*mcp.CallToolResult, any, error) {
 			return result(b.Send(ctx, token, in.Chat, in.Text))
 		})

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -31,8 +32,8 @@ func (b *backend) Send(context.Context, string, string, string) (string, error) 
 	return "Sent.", nil
 }
 func (b *backend) Worktree(context.Context, string, string) (string, error) { return "/w", nil }
-func (b *backend) History(_ context.Context, _ string, count int) (string, error) {
-	return fmt.Sprint(count, " messages"), nil
+func (b *backend) History(_ context.Context, _, chat string, count int) (string, error) {
+	return strings.TrimSpace(fmt.Sprint(count, " messages ", chat)), nil
 }
 func (b *backend) Quiet(string) (string, error) { return "", errors.New("someone is waiting") }
 
@@ -93,6 +94,11 @@ func TestTools(t *testing.T) {
 	res, err = session.CallTool(context.Background(), &mcp.CallToolParams{Name: "read_messages"})
 	if err != nil || res.IsError || text(res) != "20 messages" {
 		t.Errorf("read_messages = %+v, %v", res, err)
+	}
+	res, err = session.CallTool(context.Background(), &mcp.CallToolParams{Name: "read_messages",
+		Arguments: map[string]any{"chat": "ops", "count": 5}})
+	if err != nil || res.IsError || text(res) != "5 messages ops" {
+		t.Errorf("read_messages of another chat = %+v, %v", res, err)
 	}
 
 	// What goes wrong is told to the agent, which can then put it right.

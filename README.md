@@ -94,7 +94,7 @@ streaming = "off"          # Lark types the answer out: off, on
 priority = "next"          # a message during a run: now, next, later
 ack = "OnIt"               # reaction added on receipt; "" for none
 update_interval = "300ms"  # least time between card updates
-send_to = []               # other chats the agent may post in
+reach = []                 # other chats the agent may read and post in
 
 [chats.oc_xxx]             # one chat's own settings
 name = "ops"
@@ -159,14 +159,14 @@ The settings `style`, `steps`, `reasoning`, `footer` and `streaming` can be set 
 
 ## How the agent uses the bridge
 
-The bridge gives each agent process an MCP server with these tools, limited to that process's own conversation:
+The bridge gives each agent process an MCP server with these tools, limited to that process's own conversation and the chats `chat.reach` lists:
 
 | Tool | Offered when |
 |---|---|
 | `schedule_job`, `list_jobs`, `change_job` | always |
-| `read_messages` (the chat's or thread's latest messages) | always |
+| `read_messages` (the chat's or thread's latest messages, or those of a chat `chat.reach` lists) | always |
 | `stay_quiet` (a job's or webhook's run posts nothing) | always |
-| `send_message` | `chat.send_to` lists a chat |
+| `send_message` | `chat.reach` lists a chat |
 | `get_worktree` | a `[repo.*]` is set |
 
 ## Limits

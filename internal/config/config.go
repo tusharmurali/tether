@@ -90,9 +90,9 @@ type Chat struct {
 	Ack            string        `toml:"ack"`
 	UpdateInterval time.Duration `toml:"update_interval"`
 	Settings
-	// SendTo lists the chats, by ID or name, that an agent may post in
-	// besides the one it is answering.
-	SendTo []string `toml:"send_to"`
+	// Reach lists the chats, by ID or name, that an agent may read and post
+	// in besides the one it is answering.
+	Reach []string `toml:"reach"`
 }
 
 // ChatOverride is one chat's own settings. What it leaves out follows [chat].
