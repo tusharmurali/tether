@@ -22,4 +22,9 @@ jobs:
         with:
           version: latest
           install-go: false
+      # The sandbox test runs only where bubblewrap can make a user namespace,
+      # which Ubuntu's AppArmor default forbids to unprivileged programs.
+      - run: sudo apt-get install -y bubblewrap
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: go test -race ./...
+      - run: go test -run TestUsersAreKeptApart -v ./internal/sandbox | grep -- '--- PASS'
