@@ -103,6 +103,7 @@ func (c *Chat) Reply(ctx context.Context, to chat.Message, v chat.View) (chat.Re
 
 // post sends a message as a reply to another.
 func (c *Chat) post(ctx context.Context, to chat.Message, msgType, content string) error {
+	start := time.Now()
 	resp, err := c.api.Im.Message.Reply(ctx, larkim.NewReplyMessageReqBuilder().MessageId(to.ID).
 		Body(larkim.NewReplyMessageReqBodyBuilder().MsgType(msgType).Content(content).Build()).Build())
 	if err != nil {
@@ -111,7 +112,17 @@ func (c *Chat) post(ctx context.Context, to chat.Message, msgType, content strin
 	if !resp.Success() {
 		return fmt.Errorf("reply: code %d: %s", resp.Code, resp.Msg)
 	}
+	c.log.Info("message posted", append([]any{"type", msgType, "took", time.Since(start)}, served(resp.ApiResp)...)...)
 	return nil
+}
+
+// served is what Lark says of how it served a call, for the log: where its
+// own time went, and the ID its support traces the call by.
+func served(resp *larkcore.ApiResp) []any {
+	if resp == nil {
+		return nil
+	}
+	return []any{"lark", resp.Header.Get("Server-Timing"), "logid", resp.RequestId()}
 }
 
 // fileTypes are the kinds of file Lark knows, by extension. The rest are

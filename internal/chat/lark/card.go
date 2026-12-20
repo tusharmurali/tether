@@ -257,6 +257,7 @@ func (r *reply) show(ctx context.Context, final, streaming bool, content, frame,
 	}
 	if r.card == "" {
 		var id string
+		var lark []any
 		start := time.Now()
 		if !final {
 			resp, err := r.c.api.Cardkit.V1.Card.Create(ctx, larkcardkit.NewCreateCardReqBuilder().
@@ -267,7 +268,7 @@ func (r *reply) show(ctx context.Context, final, streaming bool, content, frame,
 			if !resp.Success() {
 				return fmt.Errorf("create card: code %d: %s", resp.Code, resp.Msg)
 			}
-			id = *resp.Data.CardId
+			id, lark = *resp.Data.CardId, served(resp.ApiResp)
 			b, _ := json.Marshal(map[string]any{"type": "card", "data": map[string]any{"card_id": id}})
 			content = string(b)
 		}
@@ -275,7 +276,7 @@ func (r *reply) show(ctx context.Context, final, streaming bool, content, frame,
 		if err := r.send(content); err != nil {
 			return err
 		}
-		r.c.log.Info("card posted", "create", created, "send", time.Since(start)-created)
+		r.c.log.Info("card posted", append([]any{"create", created, "send", time.Since(start) - created}, lark...)...)
 		r.card, r.frame, r.answer, r.typing = id, frame, answer, streaming
 		return nil
 	}
@@ -310,7 +311,7 @@ func (r *reply) show(ctx context.Context, final, streaming bool, content, frame,
 	}
 	r.frame, r.answer = frame, answer
 	if final {
-		r.c.log.Info("card finished", "took", time.Since(start))
+		r.c.log.Info("card finished", append([]any{"took", time.Since(start)}, served(resp.ApiResp)...)...)
 	}
 	// Streaming mode is ended after the card is shown, since ending it changes
 	// nothing the reader sees. If that fails the reply stands, and Lark ends
