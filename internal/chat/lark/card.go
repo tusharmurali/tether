@@ -72,15 +72,15 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 			if called++; called <= earlier {
 				continue
 			}
-			name := item.Tool
+			// A call is the tool's name and what it was passed.
+			call := item.Tool
+			if v.Settings["inputs"] != "off" {
+				call = cut(strings.TrimSpace(call+" "+item.Text), maxNote)
+			}
 			if item.Failed {
-				name += " · failed"
+				call += " · failed"
 			}
-			steps = append(steps, line(name))
-			// What a call was passed follows it.
-			if v.Settings["inputs"] == "on" {
-				steps = append(steps, line(cut(item.Text, maxNote)))
-			}
+			steps = append(steps, line(call))
 		}
 	}
 	var elements []map[string]any

@@ -23,7 +23,7 @@ var Settings = map[string][]string{
 	"respond":   {"mention", "always", "never"},
 	"bots":      {"ignore", "mention"},
 	"steps":     {"collapsed", "open", "off"},
-	"inputs":    {"off", "on"},
+	"inputs":    {"on", "off"},
 	"footer":    {"off", "on"},
 	"streaming": {"on", "off"},
 	"stop":      {"button", "off"},

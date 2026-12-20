@@ -97,7 +97,7 @@ type Settings struct {
 	// clicked.
 	Steps string `toml:"steps"`
 	// Inputs is whether each tool call is listed with what the agent passed
-	// it, as the agent wrote it: "on" or "off", which lists the tool's name.
+	// it, as the agent wrote it: "on", or "off", which lists the tool's name.
 	Inputs string `toml:"inputs"`
 	// Footer is whether a finished reply says how long the run took and
 	// what it used: "on" or "off".
@@ -140,7 +140,7 @@ func Default() Config {
 	return Config{
 		Agent: Agent{Command: "claude", Dir: "~"},
 		Chat: Chat{Priority: "next", Ack: "Typing", UpdateInterval: 300 * time.Millisecond,
-			Settings: Settings{Respond: "mention", Bots: "ignore", Steps: "collapsed", Inputs: "off", Footer: "off", Streaming: "on", Stop: "button"}},
+			Settings: Settings{Respond: "mention", Bots: "ignore", Steps: "collapsed", Inputs: "on", Footer: "off", Streaming: "on", Stop: "button"}},
 		Session: Session{Idle: 30 * time.Minute, MaxWarm: 8},
 		Run:     Run{Drain: 5 * time.Minute},
 		State:   "~/.local/state/tether",

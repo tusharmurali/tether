@@ -86,7 +86,7 @@ private = []               # paths each sender gets a copy of their own of
 respond = "mention"        # in groups: mention, always, never
 bots = "ignore"            # other bots' messages: ignore, mention
 steps = "collapsed"        # the tool calls: collapsed (closed when the run ends), open, off
-inputs = "off"             # what the agent passed each tool call: off, on
+inputs = "on"              # what the agent passed each tool call: on, off
 footer = "off"             # time and tokens used: off, on
 streaming = "on"           # Lark types the answer out: on, off
 stop = "button"            # a Stop button on a running reply: button, off
@@ -119,7 +119,7 @@ The settings `respond`, `bots`, `steps`, `inputs`, `footer`, `streaming` and `st
 
 The answer is all that the agent writes.
 
-The steps are in a panel whose title counts them. Each tool call is a line with the tool's name, and a call that failed says so. A long run lists its latest 10 tool calls. With `inputs = "on"` a line under each shows the first 80 characters of what the agent passed it, as the agent wrote it: a command, a path, the text of a file. Everyone in the chat can read it.
+The steps are in a panel whose title counts them. Each tool call is a line with the tool's name and what the agent passed it, as Claude Code reports it, cut to 80 characters: `Bash {"command":"ls"}`. A call that failed says so. A long run lists its latest 10 tool calls. Everyone in the chat can read the steps; with `inputs = "off"` a line is the tool's name alone.
 
 The footer shows the tokens Claude Code reports for the turn. It reports a subagent's tokens only in a total for the whole session, so the footer leaves them out.
 

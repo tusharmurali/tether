@@ -92,21 +92,21 @@ func TestCard(t *testing.T) {
 		"nothing yet, not streaming": {chat.View{Stop: "chat"}, false, []string{"button: Stop"}},
 		"nothing yet, stop off":      {chat.View{Stop: "chat", Settings: map[string]string{"stop": "off"}}, false, nil},
 		"under way": {chat.View{Stop: "chat", Settings: on, Items: items}, true, []string{
-			"panel 3 steps (open true): Bash\n{\"command\":\"ls\"}\nRead · failed\n{\"file_path\":\"" + strings.Repeat("a", 66) + "…\nGrep\n{}",
+			"panel 3 steps (open true): Bash {\"command\":\"ls\"}\nRead {\"file_path\":\"" + strings.Repeat("a", 61) + "… · failed\nGrep {}",
 			"markdown: Looking.\n\nTwo files.", "button: Stop",
 		}},
-		"under way, with the defaults": {chat.View{Items: items}, false, []string{
+		"under way, inputs off": {chat.View{Settings: map[string]string{"inputs": "off"}, Items: items}, false, []string{
 			"panel 3 steps (open true): Bash\nRead · failed\nGrep", "markdown: Looking.\n\nTwo files.",
 		}},
 		"under way, steps off": {chat.View{Settings: map[string]string{"steps": "off"}, Items: items}, false, []string{"markdown: Looking.\n\nTwo files."}},
 		"finished": {chat.View{State: chat.Done, Stop: "chat", Settings: on, Items: items[:2], Took: 83400 * time.Millisecond,
 			Usage: chat.Usage{InputTokens: 45200, OutputTokens: 310}}, false, []string{
-			"panel 1 step (open true): Bash\n{\"command\":\"ls\"}",
+			"panel 1 step (open true): Bash {\"command\":\"ls\"}",
 			"markdown: Looking.",
 			"markdown: 1m23s · 1 step · 45200 tokens in, 310 out",
 		}},
 		"finished, steps collapsed": {chat.View{State: chat.Done, Settings: map[string]string{"steps": "collapsed"}, Items: items[:2]}, false, []string{
-			"panel 1 step (open false): Bash", "markdown: Looking."}},
+			"panel 1 step (open false): Bash {\"command\":\"ls\"}", "markdown: Looking."}},
 		"finished, footer off":   {chat.View{State: chat.Done, Items: items[:1], Took: time.Second}, false, []string{"markdown: Looking."}},
 		"finished with no words": {chat.View{State: chat.Done}, false, []string{"markdown: Done."}},
 		"stopped":                {chat.View{State: chat.Stopped, Items: items[:1]}, false, []string{"markdown: Looking.\n\nStopped."}},
