@@ -141,7 +141,7 @@ The steps are in a bordered panel with a small grey title that counts them and, 
 
 The footer shows the tokens Claude Code reports for the turn. It reports a subagent's tokens only in a total for the whole session, so the footer leaves them out.
 
-`reasoning` shows what the agent reports of its reasoning. Claude Code reports it only when its own settings have `"showThinkingSummaries": true`, and some models report none.
+`reasoning` shows what the agent reports of its reasoning, in a panel under the steps. Claude Code reports it only when its own settings have `"showThinkingSummaries": true`, and some models report none.
 
 ## Permission to use a tool
 

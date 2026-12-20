@@ -135,19 +135,6 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 		}
 	}
 	var elements []map[string]any
-	if head && len(thoughts) > 0 {
-		p := panel("💭 Thought", "💭 思考", v.Settings["reasoning"] == "open", map[string]any{
-			"tag": "markdown", "text_size": "notation", "content": latest(strings.Join(thoughts, "\n\n"))})
-		p["vertical_spacing"] = "8px"
-		p["header"] = map[string]any{
-			"title":               map[string]any{"tag": "markdown", "content": "💭 Thought", "i18n_content": map[string]any{"zh_cn": "💭 思考", "en_us": "💭 Thought"}},
-			"vertical_align":      "center",
-			"icon":                map[string]any{"tag": "standard_icon", "token": "down-small-ccm_outlined", "size": "16px 16px"},
-			"icon_position":       "follow_text",
-			"icon_expanded_angle": -180,
-		}
-		elements = append(elements, p)
-	}
 	count := plural(tools, "step")
 	if head && tools > 0 && v.Settings["steps"] != "off" {
 		if earlier > 0 {
@@ -165,6 +152,19 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 		// A tool's input is not Markdown, and a cut piece of writing may not be.
 		// Collapsed steps close when the run ends.
 		elements = append(elements, panel(title, zh, v.Settings["steps"] == "open" || v.State == chat.Running, steps...))
+	}
+	if head && len(thoughts) > 0 {
+		p := panel("💭 Thought", "💭 思考", v.Settings["reasoning"] == "open", map[string]any{
+			"tag": "markdown", "text_size": "notation", "content": latest(strings.Join(thoughts, "\n\n"))})
+		p["vertical_spacing"] = "8px"
+		p["header"] = map[string]any{
+			"title":               map[string]any{"tag": "markdown", "content": "💭 Thought", "i18n_content": map[string]any{"zh_cn": "💭 思考", "en_us": "💭 Thought"}},
+			"vertical_align":      "center",
+			"icon":                map[string]any{"tag": "standard_icon", "token": "down-small-ccm_outlined", "size": "16px 16px"},
+			"icon_position":       "follow_text",
+			"icon_expanded_angle": -180,
+		}
+		elements = append(elements, p)
 	}
 	if plain && answer != "" {
 		elements = append(elements, map[string]any{"tag": "div", "text": map[string]any{"tag": "plain_text", "content": answer}})

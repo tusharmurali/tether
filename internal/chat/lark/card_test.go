@@ -96,8 +96,8 @@ func TestCard(t *testing.T) {
 		"nothing yet, not streaming": {chat.View{Stop: "chat"}, false, []string{"button: Stop"}},
 		"nothing yet, stop off":      {chat.View{Stop: "chat", Settings: map[string]string{"stop": "off"}}, false, nil},
 		"under way": {chat.View{Stop: "chat", Settings: on, Items: items}, true, []string{
-			"panel 💭 Thought (open false): They want a list.",
 			"panel 🛠️ Tool use · 3 steps (open true): Looking.\n**List the files** · <font color='green'>Succeeded</font>\nBash {\"command\":\"ls\"}\n**Read** · <font color='red'>Failed</font>\nRead {\"file_path\":\"" + strings.Repeat("a", 66) + "…\n**Grep** · <font color='turquoise'>Running</font>\nGrep {}",
+			"panel 💭 Thought (open false): They want a list.",
 			"markdown: Two files.", "button: Stop",
 		}},
 		"under way, narration in the answer": {chat.View{Settings: map[string]string{"narration": "answer"}, Items: items[1:]}, false, []string{
@@ -134,10 +134,10 @@ func TestCard(t *testing.T) {
 			chat.Item{Kind: chat.Thought, Text: strings.Repeat("x", 999)})
 	}
 	_, got := elements(t, chat.View{Items: long})
-	if len(got) != 2 || !strings.HasPrefix(got[1], "panel 🛠️ Tool use · 15 steps (open true): 5 earlier\n**T5** · ") || !strings.HasSuffix(got[1], "**T14** · <font color='green'>Succeeded</font>") {
+	if len(got) != 2 || !strings.HasPrefix(got[0], "panel 🛠️ Tool use · 15 steps (open true): 5 earlier\n**T5** · ") || !strings.HasSuffix(got[0], "**T14** · <font color='green'>Succeeded</font>") {
 		t.Errorf("a long run's steps = %q", got)
 	}
-	if n := len(got[0]); n < maxThoughtBytes || n > maxThoughtBytes+100 || !strings.HasSuffix(got[0], "xxx") {
+	if n := len(got[1]); n < maxThoughtBytes || n > maxThoughtBytes+100 || !strings.HasSuffix(got[1], "xxx") {
 		t.Errorf("a long run shows %d bytes of reasoning", n)
 	}
 	if got := latest(strings.Repeat("é\n", maxThoughtLines*2)); strings.Count(got, "\n") != maxThoughtLines || !strings.HasPrefix(got, "…\né") {
