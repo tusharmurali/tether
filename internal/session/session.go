@@ -338,7 +338,6 @@ func (m *Manager) post(ctx context.Context, to chat.Message, views <-chan chat.V
 		var err error
 		if reply == nil {
 			reply, err = m.chat.Reply(ctx, to, v)
-			m.log.Info("reply posted", "to", to.ID, "took", time.Since(posted))
 		} else {
 			err = reply.Update(ctx, v)
 		}

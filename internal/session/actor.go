@@ -39,7 +39,7 @@ type turn struct {
 	view  chat.View
 	views chan chat.View // the newest view not yet posted; see Manager.post
 	asked time.Time      // when the message it replies to went to the agent
-	first time.Time      // when the agent's first output arrived
+	first time.Time      // when the agent's first output arrived; zero until then
 	// stepped says the agent has called a tool since it last wrote any of
 	// its answer.
 	stepped bool
@@ -234,6 +234,12 @@ func (a *actor) send(ctx context.Context, req request, text string) {
 	a.heard = time.Now()
 	a.pending = append(a.pending, sent{m.ID, req, a.heard, cold, a.react(ctx, req)})
 	a.m.busy(a, a.pending[0].req)
+	if a.turn == nil {
+		// The reply is posted now, while the agent works, so that it is
+		// there by the time the agent's first words are.
+		a.begin(ctx)
+		a.show()
+	}
 	if err := a.m.store.Start(req.ID); err != nil {
 		a.m.log.Error("start request", "id", req.ID, "err", err)
 	}
@@ -285,28 +291,32 @@ func (a *actor) event(ctx context.Context, ev agent.Event) {
 	case agent.Started:
 		a.sessionID, a.commands = ev.SessionID, ev.Commands
 		a.saveSession()
+		return
+	case agent.Exited:
+		a.cause = ev.Err
+		return
+	}
+	t := a.begin(ctx)
+	if t.first.IsZero() {
+		t.first = a.heard
+	}
+	switch ev.Kind {
 	case agent.Text:
-		t := a.begin(ctx)
 		t.write(ev.Text, t.stepped) // what it writes after a tool call is a new paragraph
 		t.stepped = false
 		a.show()
 	case agent.ToolUse:
-		t := a.begin(ctx)
 		t.stepped = true
 		t.view.Items = append(t.view.Items, chat.Item{Kind: chat.Tool, ID: ev.ToolID, Tool: ev.Tool, Text: bounded(string(ev.ToolInput))})
 		a.show()
 	case agent.ToolResult:
-		t := a.begin(ctx)
 		for i := range t.view.Items {
 			if item := &t.view.Items[i]; item.Kind == chat.Tool && item.ID == ev.ToolID {
 				item.Failed = ev.Err != ""
 				a.show()
 			}
 		}
-	case agent.Exited:
-		a.cause = ev.Err
 	case agent.TurnEnd:
-		t := a.begin(ctx)
 		if t.view.Text() == "" && ev.Text != "" {
 			t.write(ev.Text, true) // nothing of the answer arrived as it was written
 		}
@@ -398,7 +408,7 @@ func (a *actor) cool() {
 // begin returns the reply for the current turn, starting one if needed.
 func (a *actor) begin(ctx context.Context) *turn {
 	if a.turn == nil {
-		t := &turn{views: make(chan chat.View, 1), asked: time.Now(), first: a.heard}
+		t := &turn{views: make(chan chat.View, 1), asked: time.Now()}
 		req := a.last
 		if len(a.pending) > 0 {
 			req, t.asked = a.pending[0].req, a.pending[0].at
@@ -412,8 +422,8 @@ func (a *actor) begin(ctx context.Context) *turn {
 }
 
 // show hands the current reply to its poster, in place of a view the poster
-// has not taken yet. A reply is first shown when the run has something to
-// show, and one nobody asked for when the run has ended.
+// has not taken yet. A reply is first shown when it has something to show,
+// and one nobody asked for when the run has ended.
 func (a *actor) show() {
 	t := a.turn
 	if t.view.State == chat.Running && (t.late || t.view.Empty()) {

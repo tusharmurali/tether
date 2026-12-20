@@ -143,8 +143,13 @@ func Say(text string) View {
 	return View{State: Done, Items: []Item{{Text: text}}}
 }
 
-// Empty reports whether there is nothing of the run to show yet.
+// Empty reports whether there is nothing of the reply to show yet. A running
+// reply shows its stop control, and an answer that is typed out as it is
+// written, from the start.
 func (v View) Empty() bool {
+	if v.State == Running && (v.Settings["streaming"] == "on" || v.Stop != "" && v.Settings["stop"] != "off") {
+		return false
+	}
 	for _, item := range v.Items {
 		if item.Kind == Tool && v.Settings["steps"] != "off" || item.Kind != Tool && item.Text != "" {
 			return false

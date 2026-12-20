@@ -240,6 +240,7 @@ func (s *fakeSession) Send(m agent.Message) error {
 	s.texts, s.prios, s.jobs = append(s.texts, m.Text), append(s.prios, m.Priority), append(s.jobs, m.Scheduled)
 	s.mu.Unlock()
 	switch m.Text[strings.LastIndex(m.Text, "\n")+1:] { // what was typed, after what the bridge says of it
+	case "wait": // it writes nothing yet
 	case "long":
 		s.events <- agent.Event{Kind: agent.Text, Text: "working"}
 	case "look":
@@ -1378,5 +1379,17 @@ func TestTiming(t *testing.T) {
 	}
 	if got := (sent{}).timing(); got != nil {
 		t.Errorf("a job's timing = %v", got)
+	}
+}
+
+// The reply is posted when the agent has the message, before it has written
+// anything, so that posting it does not hold the agent's first words back.
+func TestReplyIsPostedBeforeTheAgentWrites(t *testing.T) {
+	f := start(t, filepath.Join(t.TempDir(), "db"))
+	defer f.stop()
+
+	f.chat.in <- direct("m1", "wait")
+	if v, to := f.chat.await(t, 1, func(v chat.View) bool { return v.State == chat.Running }); len(v.Items) != 0 || v.Stop == "" || to != "m1" {
+		t.Errorf("the reply before any output = %+v to %s", v, to)
 	}
 }

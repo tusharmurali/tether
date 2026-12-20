@@ -209,6 +209,8 @@ func withFakeLark(t *testing.T) (*Chat, *fakeLark) {
 
 func TestReplyStreamsTheAnswer(t *testing.T) {
 	c, f := withFakeLark(t)
+	var logged strings.Builder
+	c.log = slog.New(slog.NewTextHandler(&logged, nil))
 	ctx := context.Background()
 	to := chat.Message{ID: "om_q", ChatID: "oc_1"}
 	view := func(state chat.State, items ...chat.Item) chat.View {
@@ -278,6 +280,10 @@ func TestReplyStreamsTheAnswer(t *testing.T) {
 	data, _ := card["data"].(string)
 	if streaming, got := parts(t, data); streaming || !reflect.DeepEqual(got, []string{"panel 1 step (open true): Bash", "markdown: One\n\nTwo, three, four."}) {
 		t.Errorf("the finished card: streaming %v, %q", streaming, got)
+	}
+	// The log says how long Lark took to post the card and to finish it.
+	if said := logged.String(); strings.Count(said, `msg="card posted" create=`) != 1 || strings.Count(said, `msg="card finished" took=`) != 1 {
+		t.Errorf("the log: %s", said)
 	}
 
 	// Without streaming, each change sends the whole card.

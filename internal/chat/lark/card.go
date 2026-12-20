@@ -257,6 +257,7 @@ func (r *reply) show(ctx context.Context, final, streaming bool, content, frame,
 	}
 	if r.card == "" {
 		var id string
+		start := time.Now()
 		if !final {
 			resp, err := r.c.api.Cardkit.V1.Card.Create(ctx, larkcardkit.NewCreateCardReqBuilder().
 				Body(larkcardkit.NewCreateCardReqBodyBuilder().Type("card_json").Data(content).Build()).Build())
@@ -270,13 +271,18 @@ func (r *reply) show(ctx context.Context, final, streaming bool, content, frame,
 			b, _ := json.Marshal(map[string]any{"type": "card", "data": map[string]any{"card_id": id}})
 			content = string(b)
 		}
+		created := time.Since(start)
 		if err := r.send(content); err != nil {
 			return err
 		}
+		r.c.log.Info("card posted", "create", created, "send", time.Since(start)-created)
 		r.card, r.frame, r.answer, r.typing = id, frame, answer, streaming
 		return nil
 	}
 	r.seq++
+	if final {
+		defer func(start time.Time) { r.c.log.Info("card finished", "took", time.Since(start)) }(time.Now())
+	}
 	if streaming && frame == r.frame {
 		resp, err := r.c.api.Cardkit.V1.CardElement.Content(ctx, larkcardkit.NewContentCardElementReqBuilder().
 			CardId(r.card).ElementId("answer").
