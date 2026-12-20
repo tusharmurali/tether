@@ -7,7 +7,7 @@ It keeps one agent process running per conversation. A second message goes to a 
 ## What it does
 
 - One session per chat, and per thread in a chat with threads. A message sent while a run is going reaches the agent in the same run.
-- The message gets a reaction when it arrives. The reply card appears with the agent's first output and fills in as the agent works, with a Stop button while it runs. Each chat or thread chooses what it shows: the tool calls, the reasoning, a footer with the time and tokens used, and whether Lark types the answer out.
+- The message gets a reaction when it arrives. The reply card appears with the agent's first output and fills in as the agent works, with a Stop button while it runs. Each chat or thread chooses what it shows: the tool calls, the reasoning, a footer with the time and tokens used, and whether Lark types the answer out. The list of chats shows the start of the answer.
 - When the agent needs permission for a tool call, the person it is working for gets Allow and Deny buttons in the chat.
 - The agent can schedule jobs for itself: a reminder, a follow-up or a recurring check.
 - A signed HTTP request to a webhook starts a run in a chat.
@@ -89,7 +89,7 @@ bots = "ignore"            # other bots' messages: ignore, mention
 steps = "collapsed"        # the tool calls: collapsed (closed when the run ends), open, off
 inputs = "off"             # what the agent passed each tool call: off, on
 narration = "steps"        # what is written before a tool call: steps (listed with them), answer
-reasoning = "collapsed"    # the reasoning: collapsed, open, off
+reasoning = "off"          # the reasoning: off, collapsed, open
 footer = "off"             # time and tokens used: off, on
 streaming = "on"           # Lark types the answer out: on, off
 stop = "button"            # a Stop button on a running reply: button, off

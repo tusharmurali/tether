@@ -29,7 +29,7 @@ var Settings = map[string][]string{
 	"steps":     {"collapsed", "open", "off"},
 	"inputs":    {"off", "on"},
 	"narration": {"steps", "answer"},
-	"reasoning": {"collapsed", "open", "off"},
+	"reasoning": {"off", "collapsed", "open"},
 	"footer":    {"off", "on"},
 	"streaming": {"on", "off"},
 	"stop":      {"button", "off"},

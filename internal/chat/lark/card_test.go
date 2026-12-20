@@ -138,10 +138,17 @@ func TestCard(t *testing.T) {
 	}
 }
 
-// The card's line in the list of chats is Lark's to write.
-func TestCardLeavesItsSummaryToLark(t *testing.T) {
-	if c := card(chat.Say("## Done"), "## Done"); strings.Contains(c, "summary") {
-		t.Errorf("the card: %s", c)
+// The card's line in the list of chats is the answer, not a panel's title.
+func TestCardSummaryIsTheAnswer(t *testing.T) {
+	v := chat.View{State: chat.Done, Settings: map[string]string{"steps": "collapsed"}, Items: []chat.Item{
+		{Kind: chat.Tool, Tool: "Bash", Done: true}, {Kind: chat.Text, Text: "Done"}}}
+	var c struct {
+		Config struct {
+			Summary struct{ Content string }
+		}
+	}
+	if err := json.Unmarshal([]byte(card(v, "Done")), &c); err != nil || c.Config.Summary.Content != "Done" {
+		t.Errorf("the summary: %q, %v", c.Config.Summary.Content, err)
 	}
 }
 

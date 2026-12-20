@@ -1,6 +1,7 @@
 package lark
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -145,8 +146,13 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 		}
 		elements = append(elements, map[string]any{"tag": "column_set", "columns": columns})
 	}
-	// Lark writes the card's line in the list of chats from what the card says.
 	config := map[string]any{"streaming_mode": streams(v)}
+	// Left to itself, Lark writes the card's line in the list of chats from the
+	// first words in the card, which are a panel's title when it has a panel.
+	// Lark says there that a streaming card is being written.
+	if !streams(v) {
+		config["summary"] = map[string]any{"content": cut(cmp.Or(answer, v.Note), 100)}
+	}
 	var b strings.Builder
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false) // a card is not a web page, and escapes count toward its size
