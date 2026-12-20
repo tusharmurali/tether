@@ -70,7 +70,7 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 	// The latest tool calls are listed, each after what was written before it.
 	earlier, called, from := max(tools-maxSteps, 0), 0, v.Answer()
 	var thoughts []string
-	var steps []map[string]any // what was written is as it is, and a tool call is grey
+	var steps []map[string]any
 	for i, item := range v.Items {
 		switch item.Kind {
 		case chat.Thought:
@@ -83,19 +83,20 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 			if called++; called <= earlier {
 				continue
 			}
-			mark := "•"
+			state := "<font color='turquoise'>Running</font>"
 			switch {
 			case item.Failed:
-				mark = "✗"
+				state = "<font color='red'>Failed</font>"
 			case item.Done:
-				mark = "✓"
+				state = "<font color='green'>Succeeded</font>"
 			}
 			// A call is listed by what the agent says it is for, or by its tool.
-			step := mark + " " + cmp.Or(cut(item.About, maxNote), item.Tool)
+			title := markdown.Replace(cmp.Or(cut(item.About, maxNote), item.Tool))
+			steps = append(steps, map[string]any{"tag": "div", "text": map[string]any{
+				"tag": "lark_md", "text_size": "notation", "content": "**" + title + "** · " + state}})
 			if v.Settings["inputs"] == "on" {
-				step = mark + " " + item.Tool + " " + cut(item.Text, maxNote)
+				steps = append(steps, line(item.Tool+" "+cut(item.Text, maxNote), "grey"))
 			}
-			steps = append(steps, line(step, "grey"))
 		}
 	}
 	var elements []map[string]any
@@ -108,9 +109,13 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 		if earlier > 0 {
 			steps = append([]map[string]any{line(fmt.Sprint(earlier, " earlier"), "grey")}, steps...)
 		}
+		title := "🛠️ Tool use · " + count
+		if v.State != chat.Running && v.Took > 0 {
+			title += " · (" + short(v.Took) + ")"
+		}
 		// A tool's input is not Markdown, and a cut piece of writing may not be.
 		// Collapsed steps close when the run ends.
-		elements = append(elements, panel(count, v.Settings["steps"] == "open" || v.State == chat.Running, steps...))
+		elements = append(elements, panel(title, v.Settings["steps"] == "open" || v.State == chat.Running, steps...))
 	}
 	if plain && answer != "" {
 		elements = append(elements, map[string]any{"tag": "div", "text": map[string]any{"tag": "plain_text", "content": answer}})
@@ -208,6 +213,10 @@ func latest(text string) string {
 	}
 	return text
 }
+
+// markdown writes text so that Lark shows it as it is, not as Markdown.
+var markdown = strings.NewReplacer("\\", "\\\\", "`", "\\`", "*", "\\*", "_", "\\_", "{", "\\{", "}", "\\}",
+	"[", "\\[", "]", "\\]", "<", "\\<", ">", "\\>")
 
 // cut shortens s to n characters.
 func cut(s string, n int) string {

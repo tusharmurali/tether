@@ -110,8 +110,8 @@ type Settings struct {
 	// it, as the agent wrote it: "on" or "off", which lists the tool's name.
 	Inputs string `toml:"inputs"`
 	// Narration is where what the agent writes before a tool call goes:
-	// "steps" for the list of tool calls, which leaves the answer to be what
-	// it writes after the last one, or "answer".
+	// "answer", or "steps" for the list of tool calls, which leaves the answer
+	// to be what it writes after the last one.
 	Narration string `toml:"narration"`
 	// Reasoning is whether a reply shows the agent's reasoning: "open",
 	// "collapsed" for text that opens when clicked, or "off".
@@ -185,7 +185,7 @@ func Default() Config {
 	return Config{
 		Agent: Agent{Command: "claude", Dir: "~"},
 		Chat: Chat{Priority: "next", Ack: "Typing", UpdateInterval: 300 * time.Millisecond,
-			Settings: Settings{Respond: "mention", Bots: "ignore", Steps: "collapsed", Inputs: "off", Narration: "steps", Reasoning: "off", Footer: "off", Streaming: "on", Stop: "button"}},
+			Settings: Settings{Respond: "mention", Bots: "ignore", Steps: "collapsed", Inputs: "off", Narration: "answer", Reasoning: "off", Footer: "off", Streaming: "on", Stop: "button"}},
 		Session: Session{Idle: 30 * time.Minute, MaxWarm: 8},
 		Run:     Run{Drain: 5 * time.Minute},
 		State:   "~/.local/state/tether",

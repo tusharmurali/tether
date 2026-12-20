@@ -15,8 +15,8 @@ import (
 //	steps      whether a reply lists the agent's tool calls, and whether the
 //	           list closes when the run ends
 //	inputs     whether each tool call is listed with what the agent passed it
-//	narration  where what the agent writes before a tool call goes: with the
-//	           steps, or in the answer
+//	narration  where what the agent writes before a tool call goes: in the
+//	           answer, or with the steps
 //	reasoning  whether a reply shows the agent's reasoning, and whether it
 //	           starts open
 //	footer     whether a finished reply says how long the run took and what
@@ -28,7 +28,7 @@ var Settings = map[string][]string{
 	"bots":      {"ignore", "mention"},
 	"steps":     {"collapsed", "open", "off"},
 	"inputs":    {"off", "on"},
-	"narration": {"steps", "answer"},
+	"narration": {"answer", "steps"},
 	"reasoning": {"off", "collapsed", "open"},
 	"footer":    {"off", "on"},
 	"streaming": {"on", "off"},

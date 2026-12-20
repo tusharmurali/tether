@@ -88,7 +88,7 @@ respond = "mention"        # in groups: mention, always, never
 bots = "ignore"            # other bots' messages: ignore, mention
 steps = "collapsed"        # the tool calls: collapsed (closed when the run ends), open, off
 inputs = "off"             # what the agent passed each tool call: off, on
-narration = "steps"        # what is written before a tool call: steps (listed with them), answer
+narration = "answer"       # what is written before a tool call: answer, steps (listed with them)
 reasoning = "off"          # the reasoning: off, collapsed, open
 footer = "off"             # time and tokens used: off, on
 streaming = "on"           # Lark types the answer out: on, off
@@ -134,9 +134,9 @@ A job's prompt reaches Claude Code declared as a scheduled run, and a webhook's 
 
 The settings `respond`, `bots`, `steps`, `inputs`, `narration`, `reasoning`, `footer`, `streaming` and `stop` can be set for every chat in `[chat]`, for one chat in `[chats.<id>]`, and from a chat or a thread with `/set`.
 
-The answer is what the agent writes after its last tool call. What it wrote before a call is shown while that call runs, and is then listed with the steps. With `narration = "answer"` all of it stays in the answer.
+The answer is all that the agent writes. With `narration = "steps"` the answer is what it writes after its last tool call: what it wrote before a call is shown while that call runs, and is then listed with the steps.
 
-The steps are in a bordered panel with a small grey title, where each tool call is a grey line and what the agent wrote between them is not. A line holds 80 characters, and a long run lists its latest 10 tool calls. They list each tool call by what the agent says it is for, when the call says, and otherwise by the tool's name. With `inputs = "on"` each shows the tool's name and the start of what the agent passed it, as the agent wrote it: a command, a path, the text of a file. Everyone in the chat can read it.
+The steps are in a bordered panel with a small grey title that counts them and, when the run ends, says how long it took. Each tool call is a bold line that says whether it is running, succeeded or failed. A line holds 80 characters, and a long run lists its latest 10 tool calls. They list each tool call by what the agent says it is for, when the call says, and otherwise by the tool's name. With `inputs = "on"` a grey line under each shows the tool's name and the start of what the agent passed it, as the agent wrote it: a command, a path, the text of a file. Everyone in the chat can read it.
 
 The footer shows the tokens Claude Code reports for the turn. It reports a subagent's tokens only in a total for the whole session, so the footer leaves them out.
 
