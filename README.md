@@ -136,7 +136,7 @@ The settings `respond`, `bots`, `steps`, `inputs`, `narration`, `reasoning`, `fo
 
 The answer is what the agent writes after its last tool call. What it wrote before a call is shown while that call runs, and is then listed with the steps. With `narration = "answer"` all of it stays in the answer.
 
-The steps list each tool call by what the agent says it is for, when the call says, and otherwise by the tool's name. With `inputs = "on"` each shows the tool's name and the start of what the agent passed it, as the agent wrote it: a command, a path, the text of a file. Everyone in the chat can read it.
+The steps are in a bordered panel, where each tool call is a grey line and what the agent wrote between them is not. They list each tool call by what the agent says it is for, when the call says, and otherwise by the tool's name. With `inputs = "on"` each shows the tool's name and the start of what the agent passed it, as the agent wrote it: a command, a path, the text of a file. Everyone in the chat can read it.
 
 The footer shows the tokens Claude Code reports for the turn. It reports a subagent's tokens only in a total for the whole session, so the footer leaves them out.
 

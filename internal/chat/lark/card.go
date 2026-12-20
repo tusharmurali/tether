@@ -69,14 +69,15 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 	}
 	// The latest tool calls are listed, each after what was written before it.
 	earlier, called, from := max(tools-maxSteps, 0), 0, v.Answer()
-	var thoughts, steps []string
+	var thoughts []string
+	var steps []map[string]any // what was written is as it is, and a tool call is grey
 	for i, item := range v.Items {
 		switch item.Kind {
 		case chat.Thought:
 			thoughts = append(thoughts, item.Text)
 		case chat.Text:
 			if i < from && called >= earlier && item.Text != "" {
-				steps = append(steps, cut(item.Text, maxNote))
+				steps = append(steps, line(cut(item.Text, maxNote), ""))
 			}
 		case chat.Tool:
 			if called++; called <= earlier {
@@ -94,7 +95,7 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 			if v.Settings["inputs"] == "on" {
 				step = mark + " " + item.Tool + " " + cut(item.Text, 80)
 			}
-			steps = append(steps, step)
+			steps = append(steps, line(step, "grey"))
 		}
 	}
 	var elements []map[string]any
@@ -105,12 +106,11 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 	count := plural(tools, "step")
 	if head && tools > 0 && v.Settings["steps"] != "off" {
 		if earlier > 0 {
-			steps = append([]string{fmt.Sprint(earlier, " earlier")}, steps...)
+			steps = append([]map[string]any{line(fmt.Sprint(earlier, " earlier"), "grey")}, steps...)
 		}
 		// A tool's input is not Markdown, and a cut piece of writing may not be.
 		// Collapsed steps close when the run ends.
-		elements = append(elements, panel(count, v.Settings["steps"] == "open" || v.State == chat.Running, map[string]any{
-			"tag": "div", "text": map[string]any{"tag": "plain_text", "text_size": "notation", "content": strings.Join(steps, "\n")}}))
+		elements = append(elements, panel(count, v.Settings["steps"] == "open" || v.State == chat.Running, steps...))
 	}
 	if plain && answer != "" {
 		elements = append(elements, map[string]any{"tag": "div", "text": map[string]any{"tag": "plain_text", "content": answer}})
@@ -170,16 +170,28 @@ func button(label, kind string, value map[string]any) map[string]any {
 	}
 }
 
-// panel returns a card element that opens and closes over another.
-func panel(title string, open bool, element map[string]any) map[string]any {
+// line returns a small line of text that is not Markdown, in color if one is
+// named.
+func line(text, color string) map[string]any {
+	t := map[string]any{"tag": "plain_text", "text_size": "notation", "content": text}
+	if color != "" {
+		t["text_color"] = color
+	}
+	return map[string]any{"tag": "div", "text": t}
+}
+
+// panel returns a card element that opens and closes over others, with a
+// border that sets it apart from the answer.
+func panel(title string, open bool, elements ...map[string]any) map[string]any {
 	return map[string]any{
 		"tag": "collapsible_panel", "expanded": open, "vertical_spacing": "4px",
+		"border": map[string]any{"color": "grey", "corner_radius": "5px"}, "padding": "4px 8px 8px 8px",
 		"header": map[string]any{
 			"title":               map[string]any{"tag": "plain_text", "content": title},
 			"icon":                map[string]any{"tag": "standard_icon", "token": "down-small-ccm_outlined", "size": "16px 16px"},
 			"icon_expanded_angle": -180,
 		},
-		"elements": []map[string]any{element},
+		"elements": elements,
 	}
 }
 

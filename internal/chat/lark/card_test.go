@@ -58,7 +58,11 @@ func parts(t *testing.T, content string) (streaming bool, shown []string) {
 	for _, e := range c.Body.Elements {
 		switch e.Tag {
 		case "collapsible_panel":
-			shown = append(shown, fmt.Sprintf("panel %s (open %v): %s", e.Header.Title.Content, e.Expanded, e.Elements[0].Content+e.Elements[0].Text.Content))
+			var lines []string
+			for _, in := range e.Elements {
+				lines = append(lines, in.Content+in.Text.Content)
+			}
+			shown = append(shown, fmt.Sprintf("panel %s (open %v): %s", e.Header.Title.Content, e.Expanded, strings.Join(lines, "\n")))
 		case "column_set":
 			for _, column := range e.Columns {
 				shown = append(shown, "button: "+column.Elements[0].Text.Content)
@@ -135,6 +139,21 @@ func TestCard(t *testing.T) {
 	}
 	if got := latest(strings.Repeat("é\n", maxThoughtLines*2)); strings.Count(got, "\n") != maxThoughtLines || !strings.HasPrefix(got, "…\né") {
 		t.Errorf("reasoning of many lines is cut to %q…", got[:20])
+	}
+}
+
+// In the steps a tool call is grey, and what the agent wrote is not.
+func TestToolCallsAreSetApartFromWhatWasWritten(t *testing.T) {
+	v := chat.View{State: chat.Done, Settings: map[string]string{"steps": "collapsed", "narration": "steps"}, Items: []chat.Item{
+		{Kind: chat.Text, Text: "Looking."}, {Kind: chat.Tool, Tool: "Bash", Done: true}, {Kind: chat.Text, Text: "Done"}}}
+	c := card(v, "Done")
+	for _, want := range []string{
+		`{"content":"Looking.","tag":"plain_text","text_size":"notation"}`,
+		`{"content":"✓ Bash","tag":"plain_text","text_color":"grey","text_size":"notation"}`,
+	} {
+		if !strings.Contains(c, want) {
+			t.Errorf("no %s in the card: %s", want, c)
+		}
 	}
 }
 
