@@ -99,24 +99,8 @@ func (c *Chat) Reply(ctx context.Context, to chat.Message, v chat.View) (chat.Re
 	return r, r.Update(ctx, v)
 }
 
-func (c *Chat) Send(ctx context.Context, chatID string, v chat.View) (chat.Reply, error) {
-	return c.Reply(ctx, chat.Message{ChatID: chatID}, v)
-}
-
-// post sends a message as a reply to another, or in that one's chat if it
-// has no ID.
+// post sends a message as a reply to another.
 func (c *Chat) post(ctx context.Context, to chat.Message, msgType, content string) error {
-	if to.ID == "" {
-		resp, err := c.api.Im.Message.Create(ctx, larkim.NewCreateMessageReqBuilder().ReceiveIdType("chat_id").
-			Body(larkim.NewCreateMessageReqBodyBuilder().ReceiveId(to.ChatID).MsgType(msgType).Content(content).Build()).Build())
-		if err != nil {
-			return err
-		}
-		if !resp.Success() {
-			return fmt.Errorf("send: code %d: %s", resp.Code, resp.Msg)
-		}
-		return nil
-	}
 	resp, err := c.api.Im.Message.Reply(ctx, larkim.NewReplyMessageReqBuilder().MessageId(to.ID).
 		Body(larkim.NewReplyMessageReqBodyBuilder().MsgType(msgType).Content(content).Build()).Build())
 	if err != nil {

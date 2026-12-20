@@ -30,7 +30,6 @@ type Config struct {
 	UpdateInterval time.Duration  // least time between two updates of one reply
 	Idle           time.Duration  // an idle agent process is closed after this long
 	MaxWarm        int            // most idle agent processes kept; the longest idle is closed first
-	Rotate         time.Duration  // a conversation quiet for this long starts a fresh agent session
 	RunTimeout     time.Duration  // a run is stopped after this long
 	RunIdleTimeout time.Duration  // a run is stopped after this long without output
 	Location       *time.Location // the zone job times are read and shown in; nil for the system's
@@ -49,14 +48,9 @@ type Config struct {
 	PrivateDir string
 
 	Settings map[string]string // the general value of each of Settings
-	Chats    map[string]Chat   // what single chats have of their own, by chat ID
-	Reach    []string          // IDs of the chats an agent may read and post in besides its own
-}
-
-// Chat holds one chat's own settings. An empty one means the general setting.
-type Chat struct {
-	Name     string            // what agents and the config file call the chat
-	Settings map[string]string // its own values of Settings
+	// Chats holds what single chats have of their own, by chat ID. An empty
+	// value means the general setting.
+	Chats map[string]map[string]string
 }
 
 // Manager routes incoming messages to conversations.
@@ -68,11 +62,9 @@ type Manager struct {
 	log   *slog.Logger
 
 	draining chan struct{} // closed by Drain
-	replayed chan struct{} // closed once Run has dealt with what the last Run left
 	drain    sync.Once
 
-	poke  chan struct{} // the jobs changed
-	woken chan request  // prompts from outside the chat; see Wake
+	poke chan struct{} // the jobs changed
 
 	mu      sync.Mutex
 	set     map[string]map[string]string // settings changed from the chat, by scope
@@ -89,7 +81,7 @@ func NewManager(c chat.Chat, a agent.Agent, s *store.Store, cfg Config, log *slo
 		cfg.Location = time.Local
 	}
 	m := &Manager{chat: c, agent: a, store: s, log: log,
-		draining: make(chan struct{}), replayed: make(chan struct{}), poke: make(chan struct{}, 1), woken: make(chan request, 64),
+		draining: make(chan struct{}), poke: make(chan struct{}, 1),
 		set: map[string]map[string]string{}, actors: map[string]*actor{}, idle: map[*actor]time.Time{}, tokens: map[string]*actor{}, asks: map[string]ask{}}
 	m.conf.Store(&cfg)
 	return m
@@ -132,7 +124,6 @@ func (m *Manager) Run(ctx context.Context) error {
 	}
 	m.prune(time.Now())
 	m.replay(ctx)
-	close(m.replayed)
 	m.running.Go(func() { m.keepTime(ctx) })
 	// Every conversation lives under ctx, whichever call starts it.
 	err := m.chat.Receive(receiving, func(msg chat.Message) string { return m.handle(ctx, msg) })
@@ -173,11 +164,9 @@ type request struct {
 	Msg   chat.Message // the chat message it answers; replies go under it
 	Text  string       // what the agent is told
 	Fresh bool         // it starts a new agent session
-	// Unasked marks a job's or webhook's prompt: nobody typed it, so it is
-	// never read as a command and its message gets no acknowledgement.
+	// Unasked marks a job's prompt: nobody typed it, so it is never read as
+	// a command and its message gets no acknowledgement.
 	Unasked bool
-	// Scheduled marks a job's prompt, which is due on the bridge's schedule.
-	Scheduled bool
 }
 
 // handle takes an incoming message. What it returns is for whoever pressed
@@ -319,7 +308,7 @@ func (m *Manager) gone(a *actor) {
 // say answers a request with plain text from the bridge itself.
 func (m *Manager) say(ctx context.Context, req request, text string) {
 	m.posting.Go(func() {
-		if _, err := m.answer(ctx, req.Msg, chat.Say(text)); err != nil {
+		if _, err := m.chat.Reply(ctx, req.Msg, chat.Say(text)); err != nil {
 			m.log.Error("reply", "id", req.ID, "err", err)
 		}
 	})
@@ -330,15 +319,6 @@ func (m *Manager) finish(req request) {
 	if err := m.store.Finish(req.ID); err != nil {
 		m.log.Error("finish request", "id", req.ID, "err", err)
 	}
-}
-
-// answer posts v as a reply to msg, or as a message of its own in msg's chat
-// when msg stands for a chat alone: what a job or webhook set there answers to.
-func (m *Manager) answer(ctx context.Context, msg chat.Message, v chat.View) (chat.Reply, error) {
-	if msg.ID == "" {
-		return m.chat.Send(ctx, msg.ChatID, v)
-	}
-	return m.chat.Reply(ctx, msg, v)
 }
 
 // post keeps one reply in the chat up to date. The chat is slower than the
@@ -356,13 +336,13 @@ func (m *Manager) post(ctx context.Context, to chat.Message, views <-chan chat.V
 		posted = time.Now()
 		var err error
 		if reply == nil {
-			reply, err = m.answer(ctx, to, v)
+			reply, err = m.chat.Reply(ctx, to, v)
 		} else {
 			err = reply.Update(ctx, v)
 		}
 		if err != nil && reply != nil && v.State != chat.Running {
 			// The card would not take the answer, so it goes in a new one.
-			_, err = m.answer(ctx, to, v)
+			_, err = m.chat.Reply(ctx, to, v)
 		}
 		if err != nil {
 			m.log.Error("show reply", "chat", to.ChatID, "to", to.ID, "err", err)

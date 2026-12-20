@@ -17,8 +17,6 @@ import (
 //	inputs     whether each tool call is listed with what the agent passed it
 //	outputs    whether each tool call is listed with what it returned, or
 //	           only those that failed
-//	narration  where what the agent writes before a tool call goes: in the
-//	           answer, or with the steps
 //	reasoning  whether a reply shows the agent's reasoning, and whether it
 //	           starts open
 //	footer     whether a finished reply says how long the run took and what
@@ -31,7 +29,6 @@ var Settings = map[string][]string{
 	"steps":     {"collapsed", "open", "off"},
 	"inputs":    {"off", "on"},
 	"outputs":   {"errors", "on", "off"},
-	"narration": {"answer", "steps"},
 	"reasoning": {"off", "collapsed", "open"},
 	"footer":    {"off", "on"},
 	"streaming": {"on", "off"},
@@ -119,7 +116,6 @@ type Item struct {
 	// The rest describe a tool call.
 	ID     string        // names the call
 	Tool   string        // the tool's name
-	About  string        // what the agent says the call is for, when it says
 	Done   bool          // the call has returned
 	Failed bool          // and it returned an error
 	Output string        // what it returned
@@ -167,30 +163,10 @@ func (v View) Empty() bool {
 	return true
 }
 
-// Answer returns where in Items the answer starts. What the agent wrote
-// earlier is narration: it came before a tool call, and more was written
-// after. When narration is part of the answer, the answer starts at 0.
-func (v View) Answer() int {
-	if v.Settings["narration"] == "answer" {
-		return 0
-	}
-	written := false // something of the answer is behind i
-	for i := len(v.Items) - 1; i >= 0; i-- {
-		switch item := v.Items[i]; {
-		case item.Kind == Text && item.Text != "":
-			written = true
-		case item.Kind == Tool && written:
-			return i + 1
-		}
-	}
-	return 0
-}
-
-// Text returns the answer: everything of kind Text from where the answer
-// starts, a blank line between.
+// Text returns the answer: everything of kind Text, a blank line between.
 func (v View) Text() string {
 	var parts []string
-	for _, item := range v.Items[v.Answer():] {
+	for _, item := range v.Items {
 		if item.Kind == Text && item.Text != "" {
 			parts = append(parts, item.Text)
 		}
@@ -213,10 +189,7 @@ type Chat interface {
 	Receive(ctx context.Context, handle func(Message) string) error
 	// Reply posts v as a reply to a message.
 	Reply(ctx context.Context, to Message, v View) (Reply, error)
-	// Send posts v in the chat with the given ID, as a message of its own.
-	Send(ctx context.Context, chatID string, v View) (Reply, error)
-	// Attach posts the file at path as a reply to a message, or in the
-	// message's chat if the message has no ID.
+	// Attach posts the file at path as a reply to a message.
 	Attach(ctx context.Context, to Message, path string) error
 	// Detail looks up what a message refers to, saving attachments under
 	// dir. It returns what it could get: a part that fails is left empty.

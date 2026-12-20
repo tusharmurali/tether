@@ -10,9 +10,8 @@ It keeps one agent process running per conversation. A second message goes to a 
 - The message gets a reaction when it arrives. The reply card appears with the agent's first output and fills in as the agent works, with a Stop button while it runs. Each chat or thread chooses what it shows: the tool calls, the reasoning, a footer with the time and tokens used, and whether Lark types the answer out. The list of chats shows the start of the answer.
 - When the agent needs permission for a tool call, the person it is working for gets Allow and Deny buttons in the chat.
 - The agent can schedule jobs for itself: a reminder, a follow-up or a recurring check.
-- A signed HTTP request to a webhook starts a run in a chat.
 - Access lists say who the bot answers. On Linux with bubblewrap, each sender can have private paths, so a sender's agent sees only that sender's logins.
-- Idle processes are closed and resumed on the next message. A run whose process dies is reported, and `[run]` can set time limits that stop a stuck one. A message or webhook request that arrives during a restart is answered after it.
+- Idle processes are closed and resumed on the next message. A run whose process dies is reported, and `[run]` can set time limits that stop a stuck one. A message that arrives during a restart is answered after it.
 - Images, files, audio and video sent to the bot are saved for the agent to open. A message that replies to another, or forwards others, reaches the agent with what it refers to, and with who sent it and in which chat.
 - The agent can post a file or an image from disk in the chat.
 - A long answer continues across several cards. While it is being written, its card shows the latest card's worth.
@@ -48,7 +47,7 @@ tether doctor
 tether run
 ```
 
-A run that a job or webhook starts posts once, when it ends, so a chat is not pinged for work in progress.
+A run that a job starts posts once, when it ends, so a chat is not pinged for work in progress.
 
 To run it as a service on Linux, copy the `tether` binary to `/usr/local/bin/` and `systemd/tether@.service` to `/etc/systemd/system/`, and enable it for the user that owns the config: `systemctl enable --now tether@bot`. `systemctl reload` rereads the config file without stopping any run. A stop waits for running turns to finish, for as long as `run.drain`. The unit gives it 330 seconds (`TimeoutStopSec`), which fits the default drain of 5 minutes: raise both together. To cap memory, set `MemoryMax` on the unit: an agent that outgrows it is killed alone.
 
@@ -89,7 +88,6 @@ bots = "ignore"            # other bots' messages: ignore, mention
 steps = "collapsed"        # the tool calls: collapsed (closed when the run ends), open, off
 inputs = "off"             # what the agent passed each tool call: off, on
 outputs = "errors"         # what each tool call returned: errors (only the failed ones), on, off
-narration = "answer"       # what is written before a tool call: answer, steps (listed with them)
 reasoning = "off"          # the reasoning: off, collapsed, open
 footer = "off"             # time and tokens used: off, on
 streaming = "on"           # Lark types the answer out: on, off
@@ -97,10 +95,8 @@ stop = "button"            # a Stop button on a running reply: button, off
 priority = "next"          # a message during a run: now, next, later
 ack = "Typing"             # reaction on a message while it is answered; "" for none
 update_interval = "300ms"  # least time between card updates
-reach = []                 # other chats the agent may read and post in
 
 [chats.oc_xxx]             # one chat's own settings
-name = "ops"
 respond = "always"
 
 [access]
@@ -110,34 +106,22 @@ operate = []               # who may use /new, /stop, /jobs and /set
 [session]
 idle = "30m"               # an idle process is closed after this
 max_warm = 8               # most idle processes kept
-rotate = "0"               # a conversation quiet this long starts a fresh session
 
 [run]
 timeout = "0"              # longest a run may take
 idle_timeout = "0"         # longest a run may go without output
 drain = "5m"               # time running turns get when the bridge stops
-
-[http]
-listen = "127.0.0.1:8787"  # for webhooks; off unless set
-
-[webhook.ci]               # POST /webhook/ci
-chat = "ops"
-secret_file = "~/.config/tether/ci-secret"
-prompt = "CI sent this event:"
-fresh = false              # true: its runs keep a session of their own, apart from the chat's
 ```
 
-A webhook request is signed the way GitHub signs its own: the header `X-Hub-Signature-256: sha256=<hex>` holds the HMAC-SHA256 of the body under the secret. A request with GitHub's `X-GitHub-Delivery` header runs once, however many times it is delivered.
-
-A job's prompt reaches Claude Code declared as a scheduled run, and a webhook's as text that nobody typed, so the agent knows that no one in the chat wrote it.
+A job's prompt reaches Claude Code declared as a scheduled run, so the agent knows that no one in the chat wrote it.
 
 ## How a reply looks
 
-The settings `respond`, `bots`, `steps`, `inputs`, `outputs`, `narration`, `reasoning`, `footer`, `streaming` and `stop` can be set for every chat in `[chat]`, for one chat in `[chats.<id>]`, and from a chat or a thread with `/set`.
+The settings `respond`, `bots`, `steps`, `inputs`, `outputs`, `reasoning`, `footer`, `streaming` and `stop` can be set for every chat in `[chat]`, for one chat in `[chats.<id>]`, and from a chat or a thread with `/set`.
 
-The answer is all that the agent writes. With `narration = "steps"` the answer is what it writes after its last tool call: what it wrote before a call is shown while that call runs, and is then listed with the steps.
+The answer is all that the agent writes.
 
-The steps are in a bordered panel with a small grey title that counts them and, when the run ends, says how long the tool calls took. Each tool call is a bold line that says how long it ran and whether it is running, succeeded or failed. A line holds 80 characters, and a long run lists its latest 10 tool calls. They list each tool call by what the agent says it is for, when the call says, and otherwise by the tool's name. With `inputs = "on"` a grey line under each shows the tool's name and the start of what the agent passed it, as the agent wrote it: a command, a path, the text of a file. A call that failed shows what it returned under it, cut to 500 characters, with JSON set out. With `outputs = "on"` every call does, and with `outputs = "off"` none does. Everyone in the chat can read it.
+The steps are in a bordered panel with a small grey title that counts them and, when the run ends, says how long the tool calls took. Each tool call is a bold line that says how long it ran and whether it is running, succeeded or failed. A line holds 80 characters, and a long run lists its latest 10 tool calls. They list each tool call by the tool's name. With `inputs = "on"` a grey line under each shows the tool's name and the start of what the agent passed it, as the agent wrote it: a command, a path, the text of a file. A call that failed shows what it returned under it, cut to 500 characters. With `outputs = "on"` every call does, and with `outputs = "off"` none does. Everyone in the chat can read it.
 
 The footer shows the tokens Claude Code reports for the turn. It reports a subagent's tokens only in a total for the whole session, so the footer leaves them out.
 
@@ -145,21 +129,20 @@ The footer shows the tokens Claude Code reports for the turn. It reports a subag
 
 ## Permission to use a tool
 
-The agent's permission mode and rules are Claude Code's own: set them in `agent.args` and in Claude Code's settings. When they call for a prompt, the bridge asks in the chat, under the message the agent is answering, and shows the tool and its input. Only the sender of that message can answer; anyone else who presses is told so. A question still open when the run ends is closed as not answered, and a run that a job or a webhook started is refused, since nobody is there to answer.
+The agent's permission mode and rules are Claude Code's own: set them in `agent.args` and in Claude Code's settings. When they call for a prompt, the bridge asks in the chat, under the message the agent is answering, and shows the tool and its input. Only the sender of that message can answer; anyone else who presses is told so. A question still open when the run ends is closed as not answered, and a run that a job started is refused, since nobody is there to answer.
 
 Claude Code's tool for asking the user a question (`AskUserQuestion`) is turned off, since the chat cannot answer one. The agent asks in its answer instead.
 
 ## How the agent uses the bridge
 
-The bridge gives each agent process an MCP server with these tools, limited to that process's own conversation and the chats `chat.reach` lists:
+The bridge gives each agent process an MCP server with these tools, limited to that process's own conversation:
 
-| Tool | Offered when |
+| Tool | What it does |
 |---|---|
-| `schedule_job`, `list_jobs`, `change_job` | always |
-| `read_messages` (the chat's or thread's latest messages, or those of a chat `chat.reach` lists) | always |
-| `send_file` (a file or an image from disk, posted where the answer goes; not one under a path in `agent.private`) | always |
-| `stay_quiet` (a job's or webhook's run posts nothing) | always |
-| `send_message` | `chat.reach` lists a chat |
+| `schedule_job`, `list_jobs`, `change_job` | Set, list, pause, resume and cancel jobs |
+| `read_messages` | Read the chat's or thread's latest messages |
+| `send_file` | Post a file or an image from disk where the answer goes; not one under a path in `agent.private` |
+| `stay_quiet` | Have a job's run post nothing |
 
 ## What is not documented
 
@@ -167,7 +150,7 @@ The bridge depends on these behaviours of Claude Code and Lark that their docume
 
 - Claude Code reports its reasoning in a headless run when `showThinkingSummaries` is set. Its documentation describes the setting for interactive sessions.
 - Claude Code stops a turn when it reads `{"type":"control_request","request":{"subtype":"interrupt"}}` on its input. The Agent SDK sends this line; the command line's documentation does not describe it.
-- Claude Code takes an input message without `parent_tool_use_id`, which the documented message type lists as required.
+- Claude Code puts an environment variable into a header of the `--mcp-config` argument. Its documentation describes this for `.mcp.json` files.
 - Claude Code calls the permission prompt tool with the fields `tool_name` and `input`.
 - Lark takes a card of 2,250 lines and refuses one of 2,500. The bridge keeps an answer to 1,000 lines a card.
 - Lark takes an `.opus` or `.mp4` upload in a file message. Its documentation pairs those uploads with audio and video messages, and the bridge has not been tried with one.

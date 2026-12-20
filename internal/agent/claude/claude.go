@@ -7,7 +7,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -128,15 +127,9 @@ func (s *session) read(stdout io.Reader) {
 			break
 		}
 	}
-	var exit *exec.ExitError
-	err := s.cmd.Wait()
-	if errors.As(err, &exit) {
-		// A wrapper reports the kill of what it wraps as an exit status.
-		st, _ := exit.Sys().(syscall.WaitStatus)
-		if st.Signaled() && st.Signal() == syscall.SIGKILL || st.ExitStatus() == 128+int(syscall.SIGKILL) {
-			// Not by Close, which stops delivery before it kills.
-			s.emit(agent.Event{Kind: agent.Killed, Err: "it was killed (SIGKILL)"})
-		}
+	if err := s.cmd.Wait(); err != nil {
+		// Not after Close, which stops delivery before it ends the process.
+		s.emit(agent.Event{Kind: agent.Exited, Err: err.Error()})
 	}
 	close(s.exited)
 	close(s.events)
@@ -184,8 +177,9 @@ const tokenEnv = "TETHER_TOKEN"
 
 func (s *session) Send(m agent.Message) error {
 	line := map[string]any{
-		"type":    "user",
-		"message": map[string]any{"role": "user", "content": m.Text},
+		"type":               "user",
+		"message":            map[string]any{"role": "user", "content": m.Text},
+		"parent_tool_use_id": nil, // it is not a tool's result
 	}
 	if m.ID != "" {
 		line["uuid"] = m.ID
@@ -194,11 +188,8 @@ func (s *session) Send(m agent.Message) error {
 		line["priority"] = string(m.Priority)
 	}
 	switch {
-	case m.Source == agent.Scheduled:
+	case m.Scheduled:
 		line["origin"] = map[string]any{"kind": "task-notification", "subkind": "scheduled-trigger", "fireReason": "scheduled"}
-	case m.Source == agent.Outside:
-		// Composed here, so a leading slash is not read as a command.
-		line["isSynthetic"], line["client_composed"] = true, true
 	case m.Priority == agent.Now:
 		// With a human origin, work that can continue in the background is
 		// moved there rather than cancelled.
@@ -335,12 +326,7 @@ func parse(b []byte) []agent.Event {
 		var evs []agent.Event
 		for _, c := range blocks(l.Message.Content) {
 			if c.Type == "tool_use" {
-				// Some tools take a description of the call among their input.
-				var in struct {
-					Description string `json:"description"`
-				}
-				json.Unmarshal(c.Input, &in)
-				evs = append(evs, agent.Event{Kind: agent.ToolUse, Tool: c.Name, ToolID: c.ID, ToolInput: c.Input, ToolAbout: in.Description})
+				evs = append(evs, agent.Event{Kind: agent.ToolUse, Tool: c.Name, ToolID: c.ID, ToolInput: c.Input})
 			}
 		}
 		return evs

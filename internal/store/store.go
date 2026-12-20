@@ -114,15 +114,14 @@ func (s *Store) Prune(now time.Time) error {
 
 func (s *Store) Close() error { return s.db.Close() }
 
-// Session returns the agent session saved for a scope and when it was last
-// used, or "" if there is none.
-func (s *Store) Session(scope string) (id string, used time.Time, err error) {
-	var at int64
-	err = s.db.QueryRow(`SELECT agent_session, used_at FROM sessions WHERE scope = ?`, scope).Scan(&id, &at)
+// Session returns the agent session saved for a scope, or "" if there is
+// none.
+func (s *Store) Session(scope string) (id string, err error) {
+	err = s.db.QueryRow(`SELECT agent_session FROM sessions WHERE scope = ?`, scope).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", time.Time{}, nil
+		return "", nil
 	}
-	return id, time.UnixMilli(at), err
+	return id, err
 }
 
 // SetSession saves the agent session for a scope as used now.

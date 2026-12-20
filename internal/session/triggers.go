@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -29,50 +28,6 @@ func (m *Manager) wanted(msg chat.Message) bool {
 		return false
 	}
 	return msg.Mentioned
-}
-
-// Wake has a chat's conversation run a prompt that nobody typed there, such
-// as a webhook's; the answer is posted in the chat as a message of its own.
-// id names the event, so that one delivered twice is run once. With fresh,
-// the run gets a session of its own, shared by the events with the same tag.
-func (m *Manager) Wake(id, chatID, tag, text string, fresh bool) error {
-	req := request{ID: id, Scope: chatID, Msg: chat.Message{ChatID: chatID}, Text: text, Fresh: fresh, Unasked: true}
-	if fresh {
-		req.Scope += "#" + tag
-	}
-	select {
-	case <-m.replayed: // or the start would run what is saved here a second time
-	case <-m.draining:
-	}
-	body, _ := json.Marshal(req)
-	if fresh, err := m.store.Accept(req.ID, req.Scope, body); err != nil || !fresh {
-		return err
-	}
-	select {
-	case m.woken <- req:
-	case <-m.draining: // it is saved, and the next start runs it
-	}
-	return nil
-}
-
-// Send posts text in a chat for a running agent: its own chat, or one the
-// bridge's owner listed. The chat is given by ID or by name.
-func (m *Manager) Send(ctx context.Context, token, target, text string) (string, error) {
-	origin, err := m.origin(token)
-	if err != nil {
-		return "", err
-	}
-	if strings.TrimSpace(text) == "" {
-		return "", errors.New("there is no text to send")
-	}
-	id, err := m.reach(origin, target)
-	if err != nil {
-		return "", err
-	}
-	if _, err := m.chat.Send(ctx, id, chat.Say(text)); err != nil {
-		return "", err
-	}
-	return "Sent.", nil
 }
 
 // Attach posts a file from disk for a running agent, where its answer goes.
@@ -100,36 +55,14 @@ func (m *Manager) Attach(ctx context.Context, token, path string) (string, error
 	return "Sent.", nil
 }
 
-// reach returns the ID of the chat an agent working for origin names, by ID
-// or by name, if it may read and post there.
-func (m *Manager) reach(origin chat.Message, target string) (string, error) {
-	id := target
-	for chatID, c := range m.cfg().Chats {
-		if c.Name == target {
-			id = chatID
-		}
-	}
-	if id != origin.ChatID && !slices.Contains(m.cfg().Reach, id) {
-		return "", fmt.Errorf("the bridge is not set up to reach %q", target)
-	}
-	return id, nil
-}
-
 // History returns the latest messages of a running agent's chat or thread,
-// or of another chat the bridge's owner listed, one per line, oldest first.
-func (m *Manager) History(ctx context.Context, token, target string, count int) (string, error) {
+// one per line, oldest first.
+func (m *Manager) History(ctx context.Context, token string, count int) (string, error) {
 	origin, err := m.origin(token)
 	if err != nil {
 		return "", err
 	}
-	chatID, threadID := origin.ChatID, origin.ThreadID
-	if target != "" {
-		if chatID, err = m.reach(origin, target); err != nil {
-			return "", err
-		}
-		threadID = ""
-	}
-	quotes, err := m.chat.History(ctx, chatID, threadID, min(max(count, 1), 50))
+	quotes, err := m.chat.History(ctx, origin.ChatID, origin.ThreadID, min(max(count, 1), 50))
 	if err != nil {
 		return "", err
 	}
@@ -140,7 +73,7 @@ func (m *Manager) History(ctx context.Context, token, target string, count int) 
 	return b.String(), nil
 }
 
-// Quiet has a run that nobody asked for, such as a job's, post nothing.
+// Quiet has a run that nobody asked for, a job's, post nothing.
 func (m *Manager) Quiet(token string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -190,10 +123,7 @@ func (m *Manager) Permit(ctx context.Context, token, tool string, input json.Raw
 	if json.Indent(&detail, input, "", "  ") != nil {
 		detail.Write(input)
 	}
-	v := chat.View{Items: []chat.Item{{Text: "May I use `" + tool + "`?"}}, Note: detail.String(), Ask: id}
-	if r := []rune(v.Note); len(r) > 2000 {
-		v.Note = string(r[:2000]) + "…"
-	}
+	v := chat.View{Items: []chat.Item{{Text: "May I use `" + tool + "`?"}}, Note: bounded(detail.String()), Ask: id}
 	reply, err := m.chat.Reply(ctx, origin, v)
 	if err != nil {
 		return false, "The chat could not be asked: " + err.Error()
@@ -257,15 +187,5 @@ func (m *Manager) muted(a *actor) bool {
 	return a.mute
 }
 
-// Offers says what the agents' tools can reach: the time zone schedules are
-// read in, and the chats an agent may read and post in besides its own.
-func (m *Manager) Offers() (zone string, chats []string) {
-	cfg := m.cfg()
-	for _, id := range cfg.Reach {
-		if name := cfg.Chats[id].Name; name != "" {
-			id = name
-		}
-		chats = append(chats, id)
-	}
-	return cfg.Location.String(), chats
-}
+// Zone names the time zone that schedules are read in.
+func (m *Manager) Zone() string { return m.cfg().Location.String() }

@@ -16,14 +16,12 @@ import (
 // Backend does what the tools ask. token is the caller's; each method
 // returns text for the agent.
 type Backend interface {
-	// Offers says what the tools can reach: the time zone schedules are read
-	// in, and the chats an agent may read and post in besides its own.
-	Offers() (zone string, chats []string)
+	// Zone names the time zone that schedules are read in.
+	Zone() string
 	AddJob(token, schedule, prompt string, fresh bool) (string, error)
 	ListJobs(token string) (string, error)
 	ChangeJob(token, verb string, id int64) (string, error)
-	Send(ctx context.Context, token, chat, text string) (string, error)
-	History(ctx context.Context, token, chat string, count int) (string, error)
+	History(ctx context.Context, token string, count int) (string, error)
 	Attach(ctx context.Context, token, path string) (string, error)
 	Quiet(token string) (string, error)
 	// Permit asks whoever the agent is working for whether it may call a
@@ -51,7 +49,6 @@ func result(text string, err error) (*mcp.CallToolResult, any, error) {
 }
 
 func server(b Backend, token string) *mcp.Server {
-	zone, chats := b.Offers()
 	s := mcp.NewServer(&mcp.Implementation{Name: "tether"}, nil)
 
 	type schedule struct {
@@ -63,7 +60,7 @@ func server(b Backend, token string) *mcp.Server {
 		Name: "schedule_job",
 		Description: fmt.Sprintf("Do something later or on a schedule: a reminder, a follow-up, a recurring check. "+
 			"When the job is due you are run again with its prompt and your answer is posted in this chat. "+
-			"Use this instead of waiting or sleeping. Times without a zone are in %s.", zone),
+			"Use this instead of waiting or sleeping. Times without a zone are in %s.", b.Zone()),
 	}, func(_ context.Context, _ *mcp.CallToolRequest, in schedule) (*mcp.CallToolResult, any, error) {
 		return result(b.AddJob(token, in.Schedule, in.Prompt, in.Fresh))
 	})
@@ -83,23 +80,18 @@ func server(b Backend, token string) *mcp.Server {
 	}, func(_ context.Context, _ *mcp.CallToolRequest, in change) (*mcp.CallToolResult, any, error) {
 		return result(b.ChangeJob(token, in.Action, in.ID))
 	})
-	others := ""
-	if len(chats) > 0 {
-		others = " The other chats you may read and post in: " + strings.Join(chats, ", ") + "."
-	}
 	type history struct {
-		Chat  string `json:"chat,omitempty" jsonschema:"another chat to read; this one if left out"`
-		Count int    `json:"count,omitempty" jsonschema:"how many of the latest messages to read, up to 50; 20 if left out"`
+		Count int `json:"count,omitempty" jsonschema:"how many of the latest messages to read, up to 50; 20 if left out"`
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "read_messages",
 		Description: "Read the latest messages of this chat, or of this thread if you are in one, including ones not addressed to you. " +
-			"Use it when a message refers to something said earlier that you have not seen." + others,
+			"Use it when a message refers to something said earlier that you have not seen.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in history) (*mcp.CallToolResult, any, error) {
 		if in.Count == 0 {
 			in.Count = 20
 		}
-		return result(b.History(ctx, token, in.Chat, in.Count))
+		return result(b.History(ctx, token, in.Count))
 	})
 	type file struct {
 		Path string `json:"path" jsonschema:"the file's absolute path"`
@@ -113,23 +105,11 @@ func server(b Backend, token string) *mcp.Server {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "stay_quiet",
-		Description: "Post nothing for this run. Only for a run that a job or an outside event started: " +
+		Description: "Post nothing for this run. Only for a run that a job started: " +
 			"call it when the run found nothing worth telling the chat.",
 	}, func(context.Context, *mcp.CallToolRequest, none) (*mcp.CallToolResult, any, error) {
 		return result(b.Quiet(token))
 	})
-	if len(chats) > 0 {
-		type message struct {
-			Chat string `json:"chat" jsonschema:"the chat to post in"`
-			Text string `json:"text" jsonschema:"the message, in Markdown"`
-		}
-		mcp.AddTool(s, &mcp.Tool{
-			Name:        "send_message",
-			Description: "Post a message in another chat. Your answer is always posted in this chat by itself." + others,
-		}, func(ctx context.Context, _ *mcp.CallToolRequest, in message) (*mcp.CallToolResult, any, error) {
-			return result(b.Send(ctx, token, in.Chat, in.Text))
-		})
-	}
 	// Claude Code, not the agent, calls this one: it is the tool named by
 	// --permission-prompt-tool, which fixes its input and its answer.
 	s.AddTool(&mcp.Tool{

@@ -23,19 +23,9 @@ func (a *actor) inContext(ctx context.Context, msg chat.Message, text string) st
 			return text
 		}
 	}
-	if a.quoted[msg.ReplyTo] {
-		msg.ReplyTo = "" // the agent has read it already
-	}
 	limited, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	d := a.m.chat.Detail(limited, msg, a.m.cfg().MediaDir)
-	if msg.ReplyTo != "" {
-		if a.quoted == nil {
-			a.quoted = map[string]bool{}
-		}
-		a.quoted[msg.ReplyTo] = true
-	}
-	return compose(text, msg, d)
+	return compose(text, msg, a.m.chat.Detail(limited, msg, a.m.cfg().MediaDir))
 }
 
 // compose puts what is known about a message in bracketed lines above it.

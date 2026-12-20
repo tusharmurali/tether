@@ -31,12 +31,12 @@ func TestLoad(t *testing.T) {
 		t.Errorf("defaults and overrides: %+v", c)
 	}
 
-	if time.Duration(c.Session.Idle) != 30*time.Minute || c.Session.MaxWarm != 8 || c.Session.Rotate != 0 ||
+	if time.Duration(c.Session.Idle) != 30*time.Minute || c.Session.MaxWarm != 8 ||
 		c.Run.Timeout != 0 || c.Run.IdleTimeout != 0 || time.Duration(c.Run.Drain) != 5*time.Minute {
 		t.Errorf("lifecycle defaults: %+v %+v", c.Session, c.Run)
 	}
-	c, err = Load(write(t, "[lark]\napp_id = \"a\"\napp_secret_file = \"s\"\n[session]\nidle = \"0\"\nrotate = \"12h\"\n[run]\nidle_timeout = \"45m\"\n"))
-	if err != nil || c.Session.Idle != 0 || time.Duration(c.Session.Rotate) != 12*time.Hour || time.Duration(c.Run.IdleTimeout) != 45*time.Minute {
+	c, err = Load(write(t, "[lark]\napp_id = \"a\"\napp_secret_file = \"s\"\n[session]\nidle = \"0\"\n[run]\nidle_timeout = \"45m\"\n"))
+	if err != nil || c.Session.Idle != 0 || time.Duration(c.Run.IdleTimeout) != 45*time.Minute {
 		t.Errorf("lifecycle overrides: %+v %+v, %v", c.Session, c.Run, err)
 	}
 
@@ -90,7 +90,7 @@ func TestDisplay(t *testing.T) {
 		t.Errorf("chat = %+v, chats = %+v", c.Chat, c.Chats)
 	}
 	c, err = Load(write(t, lark))
-	want := map[string]string{"respond": "mention", "bots": "ignore", "steps": "collapsed", "inputs": "off", "outputs": "errors", "narration": "answer", "reasoning": "off", "footer": "off", "streaming": "on", "stop": "button"}
+	want := map[string]string{"respond": "mention", "bots": "ignore", "steps": "collapsed", "inputs": "off", "outputs": "errors", "reasoning": "off", "footer": "off", "streaming": "on", "stop": "button"}
 	if err != nil || !maps.Equal(c.Chat.Settings.Map(), want) {
 		t.Errorf("default settings = %v, %v", c.Chat.Settings.Map(), err)
 	}
@@ -114,59 +114,31 @@ func TestSecret(t *testing.T) {
 	if got, err := (Lark{AppSecretFile: path}).Secret(); err != nil || got != "s3cret" {
 		t.Errorf("Secret = %q, %v", got, err)
 	}
+	os.WriteFile(path, []byte("\n"), 0o600)
+	if _, err := (Lark{AppSecretFile: path}).Secret(); err == nil {
+		t.Error("an empty secret file was accepted")
+	}
 }
 
-func TestTriggers(t *testing.T) {
+func TestOneChatsSettings(t *testing.T) {
 	const lark = "[lark]\napp_id = \"a\"\napp_secret_file = \"s\"\n"
 	c, err := Load(write(t, lark+`
-[chat]
-reach = ["ops"]
-
 [chats.oc_1]
-name = "ops"
 respond = "always"
-
-[http]
-listen = "127.0.0.1:8787"
-
-[webhook.alerts]
-chat = "ops"
-secret_file = "~/alerts.secret"
-prompt = "An alert arrived."
-fresh = true
 `))
 	if err != nil {
 		t.Fatal(err)
 	}
-	home, _ := os.UserHomeDir()
 	if c.Chat.Respond != "mention" || c.Chat.Bots != "ignore" || c.Chats["oc_1"].Respond != "always" {
 		t.Errorf("policy: %+v %+v", c.Chat, c.Chats)
 	}
-	if c.ChatID("ops") != "oc_1" || c.ChatID("oc_9") != "oc_9" {
-		t.Errorf("ChatID: %q %q", c.ChatID("ops"), c.ChatID("oc_9"))
-	}
-	if h := c.Webhook["alerts"]; h.SecretFile != filepath.Join(home, "alerts.secret") || !h.Fresh {
-		t.Errorf("webhook: %+v", h)
-	}
 
 	for body, want := range map[string]string{
-		"[chat]\nrespond = \"sometimes\"\n":                                `chat.respond is "sometimes"`,
-		"[chats.oc_1]\nbots = \"all\"\n":                                   `chats.oc_1.bots is "all"`,
-		"[chats.oc_1]\nname = \"a\"\n[chats.oc_2]\nname = \"a\"\n":         `two chats are named "a"`,
-		"[webhook.x]\nchat = \"c\"\nsecret_file = \"s\"\nprompt = \"p\"\n": "needs http.listen",
-		"[http]\nlisten = \":1\"\n[webhook.x]\nchat = \"c\"\n":             "needs chat, secret_file and prompt",
-		"[http]\nlisten = \":1\"\n[webhook.\"a b\"]\nchat = \"c\"\n":       "may hold only",
+		"[chat]\nrespond = \"sometimes\"\n": `chat.respond is "sometimes"`,
+		"[chats.oc_1]\nbots = \"all\"\n":    `chats.oc_1.bots is "all"`,
 	} {
 		if _, err := Load(write(t, lark+body)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("Load(%q) error = %v, want it to mention %q", body, err, want)
 		}
-	}
-}
-
-func TestWebhookSecret(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "secret")
-	os.WriteFile(path, []byte("\n"), 0o600)
-	if _, err := (Webhook{SecretFile: path}).Secret(); err == nil {
-		t.Error("an empty secret file was accepted")
 	}
 }

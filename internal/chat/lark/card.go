@@ -1,7 +1,6 @@
 package lark
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -69,19 +68,15 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 			tools++
 		}
 	}
-	// The latest tool calls are listed, each after what was written before it.
-	earlier, called, from := max(tools-maxSteps, 0), 0, v.Answer()
+	// The latest tool calls are listed.
+	earlier, called := max(tools-maxSteps, 0), 0
 	var began, ended time.Time // the first call, and the last to return
 	var thoughts []string
 	var steps []map[string]any
-	for i, item := range v.Items {
+	for _, item := range v.Items {
 		switch item.Kind {
 		case chat.Thought:
 			thoughts = append(thoughts, item.Text)
-		case chat.Text:
-			if i < from && called >= earlier && item.Text != "" {
-				steps = append(steps, line(cut(item.Text, maxNote), ""))
-			}
 		case chat.Tool:
 			if called++; called <= earlier {
 				continue
@@ -93,18 +88,13 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 			case item.Done:
 				state = "<font color='green'>Succeeded</font>"
 			}
-			// A call is listed by what the agent says it is for, or by its tool.
-			title := markdown.Replace(cmp.Or(cut(item.About, maxNote), item.Tool))
+			title := markdown.Replace(item.Tool)
 			if began.IsZero() {
 				began = item.At
 			}
 			if item.Done && !item.At.IsZero() {
 				ended = item.At.Add(item.Took)
-				if item.Took < time.Second {
-					title += fmt.Sprintf(" (%d ms)", item.Took.Milliseconds())
-				} else {
-					title += fmt.Sprintf(" (%.1f s)", item.Took.Seconds())
-				}
+				title += " (" + short(item.Took) + ")"
 			}
 			steps = append(steps, map[string]any{"tag": "div",
 				"icon": map[string]any{"tag": "standard_icon", "token": "setting-inter_outlined", "color": "grey"},
@@ -116,21 +106,16 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 				steps = append(steps, input)
 			}
 			if out := strings.TrimSpace(item.Output); out != "" && (v.Settings["outputs"] == "on" || v.Settings["outputs"] == "errors" && item.Failed) {
-				label, fence, language := "**Result**", "```", "text"
+				label, fence := "**Result**", "```"
 				if item.Failed {
 					label = "**Error**"
-				}
-				// JSON is set out, and the rest is as it came.
-				var set bytes.Buffer
-				if (out[0] == '{' || out[0] == '[') && json.Indent(&set, []byte(out), "", "  ") == nil {
-					out, language = set.String(), "json"
 				}
 				out = cut(out, maxOut)
 				for strings.Contains(out, fence) {
 					fence += "`"
 				}
 				steps = append(steps, map[string]any{"tag": "div", "margin": indent, "text": map[string]any{
-					"tag": "lark_md", "text_size": "notation", "content": label + "\n" + fence + language + "\n" + out + "\n" + fence}})
+					"tag": "lark_md", "text_size": "notation", "content": label + "\n" + fence + "text\n" + out + "\n" + fence}})
 			}
 		}
 	}
@@ -142,29 +127,19 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 		}
 		// While the run is under way the title counts the steps. After it,
 		// the title says how long the tool calls took.
-		title, zh := "🛠️ Tool use · "+count, fmt.Sprint("🛠️ 工具执行 · ", tools, " 步")
+		title := "🛠️ Tool use · " + count
 		if v.State != chat.Running {
-			title, zh = "🛠️ Tool use · Show "+count, fmt.Sprint("🛠️ 工具执行 · 查看 ", tools, " 个步骤")
+			title = "🛠️ Tool use · Show " + count
 			if took := ended.Sub(began); took > 0 {
-				title, zh = "🛠️ Tool use for "+elapsed(took)+" · Show "+count, fmt.Sprint("🛠️ 执行耗时 ", elapsed(took), " · 查看 ", tools, " 个步骤")
+				title = "🛠️ Tool use for " + short(took) + " · Show " + count
 			}
 		}
-		// A tool's input is not Markdown, and a cut piece of writing may not be.
 		// Collapsed steps close when the run ends.
-		elements = append(elements, panel(title, zh, v.Settings["steps"] == "open" || v.State == chat.Running, steps...))
+		elements = append(elements, panel(title, v.Settings["steps"] == "open" || v.State == chat.Running, steps...))
 	}
 	if head && len(thoughts) > 0 {
-		p := panel("💭 Thought", "💭 思考", v.Settings["reasoning"] == "open", map[string]any{
-			"tag": "markdown", "text_size": "notation", "content": latest(strings.Join(thoughts, "\n\n"))})
-		p["vertical_spacing"] = "8px"
-		p["header"] = map[string]any{
-			"title":               map[string]any{"tag": "markdown", "content": "💭 Thought", "i18n_content": map[string]any{"zh_cn": "💭 思考", "en_us": "💭 Thought"}},
-			"vertical_align":      "center",
-			"icon":                map[string]any{"tag": "standard_icon", "token": "down-small-ccm_outlined", "size": "16px 16px"},
-			"icon_position":       "follow_text",
-			"icon_expanded_angle": -180,
-		}
-		elements = append(elements, p)
+		elements = append(elements, panel("💭 Thought", v.Settings["reasoning"] == "open", map[string]any{
+			"tag": "markdown", "text_size": "notation", "content": latest(strings.Join(thoughts, "\n\n"))}))
 	}
 	if plain && answer != "" {
 		elements = append(elements, map[string]any{"tag": "div", "text": map[string]any{"tag": "plain_text", "content": answer}})
@@ -207,7 +182,7 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 	// Lark says there that a streaming card is being written. The line is one
 	// line, so the answer's line breaks become spaces.
 	if !streams(v) {
-		config["summary"] = map[string]any{"content": cut(strings.Join(strings.Fields(unmarked.Replace(cmp.Or(answer, v.Note))), " "), 120)}
+		config["summary"] = map[string]any{"content": cut(strings.Join(strings.Fields(cmp.Or(answer, v.Note)), " "), 120)}
 	}
 	var b strings.Builder
 	enc := json.NewEncoder(&b)
@@ -236,12 +211,12 @@ func line(text, color string) map[string]any {
 
 // panel returns a card element that opens and closes over others, with a
 // border that sets it apart from the answer.
-func panel(title, zh string, open bool, elements ...map[string]any) map[string]any {
+func panel(title string, open bool, elements ...map[string]any) map[string]any {
 	return map[string]any{
 		"tag": "collapsible_panel", "expanded": open, "vertical_spacing": "4px",
 		"border": map[string]any{"color": "grey", "corner_radius": "5px"}, "padding": "8px 8px 8px 8px",
 		"header": map[string]any{
-			"title":               map[string]any{"tag": "plain_text", "content": title, "i18n_content": map[string]any{"zh_cn": zh, "en_us": title}, "text_color": "grey", "text_size": "notation"},
+			"title":               map[string]any{"tag": "plain_text", "content": title, "text_color": "grey", "text_size": "notation"},
 			"vertical_align":      "center",
 			"icon":                map[string]any{"tag": "standard_icon", "token": "down-small-ccm_outlined", "color": "grey", "size": "16px 16px"},
 			"icon_position":       "right",
@@ -261,17 +236,6 @@ func latest(text string) string {
 		text = "…" + strings.ToValidUTF8(text[len(text)-maxThoughtBytes:], "")
 	}
 	return text
-}
-
-// unmarked takes the marks of Markdown out of text.
-var unmarked = strings.NewReplacer("*", "", "_", "", "`", "", "#", "", ">", "", "[", "", "]", "", "(", "", ")", "", "~", "")
-
-// elapsed writes how long the tool calls took.
-func elapsed(d time.Duration) string {
-	if d < time.Minute {
-		return fmt.Sprintf("%.1fs", d.Seconds())
-	}
-	return fmt.Sprintf("%dm %ds", int(d.Minutes()), int(d.Seconds())%60)
 }
 
 // indent puts a line under a tool call's title, past its icon.
@@ -296,7 +260,7 @@ func plural(n int, noun string) string {
 	return fmt.Sprint(n, " ", noun, "s")
 }
 
-// short writes how long a run took.
+// short writes how long a run or a tool call took.
 func short(d time.Duration) string {
 	if d < time.Second {
 		return d.Round(time.Millisecond).String()

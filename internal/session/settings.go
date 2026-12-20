@@ -21,7 +21,7 @@ func (m *Manager) setting(msg chat.Message, key string) string {
 	m.mu.Unlock()
 	cfg := m.cfg()
 	if v == "" {
-		v = cfg.Chats[msg.ChatID].Settings[key]
+		v = cfg.Chats[msg.ChatID][key]
 	}
 	if v == "" {
 		v = cfg.Settings[key]

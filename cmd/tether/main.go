@@ -13,7 +13,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -24,7 +23,6 @@ import (
 	"github.com/tusharmurali/tether/internal/session"
 	"github.com/tusharmurali/tether/internal/store"
 	"github.com/tusharmurali/tether/internal/tools"
-	"github.com/tusharmurali/tether/internal/trigger"
 )
 
 const usage = `usage:
@@ -69,10 +67,6 @@ func run(args []string) error {
 			return errors.New("agent.private needs bubblewrap (the bwrap command), which runs on Linux only")
 		}
 	}
-	hooks, err := webhooks(cfg)
-	if err != nil {
-		return err
-	}
 	if err := os.MkdirAll(cfg.State, 0o700); err != nil {
 		return err
 	}
@@ -105,50 +99,25 @@ func run(args []string) error {
 		&claude.Agent{Command: cfg.Agent.Command, Args: cfg.Agent.Args, Stderr: os.Stderr},
 		st, sessionConfig(cfg, toolsURL), log)
 
-	var servers []*http.Server
-	serve := func(srv *http.Server, listen func() error) {
-		srv.ReadHeaderTimeout = 10 * time.Second
-		servers = append(servers, srv)
-		go func() {
-			if err := listen(); !errors.Is(err, http.ErrServerClosed) {
-				log.Error("http listener", "addr", srv.Addr, "err", err)
-			}
-		}()
-	}
-	toolsServer := &http.Server{Handler: tools.Handler(m)}
-	serve(toolsServer, func() error { return toolsServer.Serve(toolsListener) })
-	var webhook atomic.Pointer[http.Handler] // replaced when the config file is reloaded
-	handle := trigger.Handler(hooks, m)
-	webhook.Store(&handle)
-	if cfg.HTTP.Listen != "" {
-		srv := &http.Server{Addr: cfg.HTTP.Listen, ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second,
-			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { (*webhook.Load()).ServeHTTP(w, r) })}
-		l, err := net.Listen("tcp", cfg.HTTP.Listen)
-		if err != nil {
-			return err
+	toolsServer := &http.Server{Handler: tools.Handler(m), ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		if err := toolsServer.Serve(toolsListener); !errors.Is(err, http.ErrServerClosed) {
+			log.Error("tools listener", "err", err)
 		}
-		serve(srv, func() error { return srv.Serve(l) })
-	}
+	}()
 
 	// A hangup signal rereads the config file. What is set up once at the
-	// start stays as it was: [lark], [http], state and
-	// the agent's command.
+	// start stays as it was: [lark], state and the agent's command.
 	hangups := make(chan os.Signal, 1)
 	signal.Notify(hangups, syscall.SIGHUP)
 	go func() {
 		for range hangups {
 			next, err := config.Load(path)
-			var hooks []trigger.Webhook
-			if err == nil {
-				hooks, err = webhooks(next)
-			}
 			if err != nil {
 				log.Error("the config file was not reloaded", "err", err)
 				continue
 			}
 			m.Reload(sessionConfig(next, toolsURL))
-			handle := trigger.Handler(hooks, m)
-			webhook.Store(&handle)
 			log.Info("the config file was reloaded")
 		}
 	}()
@@ -171,9 +140,7 @@ func run(args []string) error {
 	// Requests being answered get a moment to end.
 	ending, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	for _, srv := range servers {
-		srv.Shutdown(ending)
-	}
+	toolsServer.Shutdown(ending)
 	return err
 }
 
@@ -207,19 +174,6 @@ func lock(state string) (unlock func(), err error) {
 	return func() { f.Close() }, nil
 }
 
-func webhooks(cfg config.Config) ([]trigger.Webhook, error) {
-	var hooks []trigger.Webhook
-	for name, h := range cfg.Webhook {
-		secret, err := h.Secret()
-		if err != nil {
-			return nil, err
-		}
-		hooks = append(hooks, trigger.Webhook{Name: name, Chat: cfg.ChatID(h.Chat), Secret: []byte(secret),
-			Prompt: h.Prompt, Fresh: h.Fresh})
-	}
-	return hooks, nil
-}
-
 // sessionConfig is the part of the settings that conversations follow.
 func sessionConfig(cfg config.Config, toolsURL string) session.Config {
 	sc := session.Config{
@@ -229,7 +183,6 @@ func sessionConfig(cfg config.Config, toolsURL string) session.Config {
 		UpdateInterval: cfg.Chat.UpdateInterval,
 		Idle:           cfg.Session.Idle,
 		MaxWarm:        cfg.Session.MaxWarm,
-		Rotate:         cfg.Session.Rotate,
 		RunTimeout:     cfg.Run.Timeout,
 		RunIdleTimeout: cfg.Run.IdleTimeout,
 		Location:       cfg.Location(),
@@ -238,17 +191,14 @@ func sessionConfig(cfg config.Config, toolsURL string) session.Config {
 		Dirs:           []string{filepath.Join(cfg.State, "media")},
 		Prompt:         "You are reached through tether, a chat bridge: what you answer is posted in a chat.",
 		Settings:       cfg.Chat.Settings.Map(),
-		Chats:          map[string]session.Chat{},
+		Chats:          map[string]map[string]string{},
 		Talk:           cfg.Access.Talk,
 		Operate:        cfg.Access.Operate,
 		Private:        cfg.Agent.Private,
 		PrivateDir:     filepath.Join(cfg.State, "private"),
 	}
 	for id, c := range cfg.Chats {
-		sc.Chats[id] = session.Chat{Name: c.Name, Settings: c.Settings.Map()}
-	}
-	for _, ref := range cfg.Chat.Reach {
-		sc.Reach = append(sc.Reach, cfg.ChatID(ref))
+		sc.Chats[id] = c.Settings.Map()
 	}
 	return sc
 }

@@ -16,21 +16,14 @@ const (
 	Later Priority = "later" // as a new turn, after the running one ends
 )
 
-// Source says where a message's text comes from.
-type Source string
-
-const (
-	Typed     Source = ""          // a person, in the chat
-	Scheduled Source = "scheduled" // the bridge's own schedule: a job that is due
-	Outside   Source = "outside"   // nobody in the chat: an event from outside it
-)
-
 // Message is one user message.
 type Message struct {
 	ID       string // echoed in TurnEnd.Answered
 	Text     string
 	Priority Priority // empty means Next
-	Source   Source
+	// Scheduled says nobody typed the text: it is a job's, due on the
+	// bridge's schedule.
+	Scheduled bool
 }
 
 // Kind is the type of an Event.
@@ -44,7 +37,7 @@ const (
 	ToolResult             // the call named by ToolID returned Text; Err is set if it failed
 	Compacted              // the session's history was compacted
 	TurnEnd                // a turn finished; Text is the final answer, Err is set on failure
-	Killed                 // the process was killed from outside; Err says how
+	Exited                 // the process ended in an error; Err says which
 )
 
 // Event is one thing the agent did.
@@ -54,7 +47,6 @@ type Event struct {
 	Tool      string
 	ToolID    string
 	ToolInput json.RawMessage
-	ToolAbout string // ToolUse: what the agent says the call is for, when it says
 	SessionID string
 	Commands  []string // Started: the commands the agent takes, named without their slash
 	Err       string

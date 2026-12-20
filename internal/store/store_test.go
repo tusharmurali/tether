@@ -20,7 +20,7 @@ func TestStore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if id, _, err := s.Session("chat"); err != nil || id != "" {
+	if id, err := s.Session("chat"); err != nil || id != "" {
 		t.Fatalf("empty store: %q, %v", id, err)
 	}
 	for _, id := range []string{"a", "b"} {
@@ -50,8 +50,8 @@ func TestStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if id, used, _ := s.Session("chat"); id != "b" || time.Since(used) > time.Minute {
-		t.Errorf("session after reopen = %q used %v, want b used just now", id, used)
+	if id, _ := s.Session("chat"); id != "b" {
+		t.Errorf("session after reopen = %q, want b", id)
 	}
 	if fresh, _ := s.Accept("m1", "chat", []byte("one")); fresh {
 		t.Error("message accepted twice across a reopen")
@@ -64,7 +64,7 @@ func TestStore(t *testing.T) {
 	if err := s.ClearSession("chat"); err != nil {
 		t.Fatal(err)
 	}
-	if id, _, _ := s.Session("chat"); id != "" {
+	if id, _ := s.Session("chat"); id != "" {
 		t.Errorf("session after clear = %q", id)
 	}
 }
@@ -156,7 +156,7 @@ func TestPrune(t *testing.T) {
 	if left, _ := s.Unfinished(); len(left) != 2 || string(left[0].Message) != "waiting" {
 		t.Errorf("unfinished = %+v; a request not yet done is never forgotten", left)
 	}
-	if id, _, _ := s.Session("chat"); id != "" {
+	if id, _ := s.Session("chat"); id != "" {
 		t.Errorf("session %q of a conversation quiet for a month was kept", id)
 	}
 }

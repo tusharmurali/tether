@@ -65,10 +65,6 @@ func doctor(args []string) error {
 		}
 	}
 	check("state directory "+cfg.State, err)
-	for name, hook := range cfg.Webhook {
-		_, err := hook.Secret()
-		check("webhook "+name+": secret file", err)
-	}
 	if len(cfg.Agent.Private) > 0 {
 		_, err := exec.LookPath("bwrap")
 		check("bubblewrap, for agent.private", err)

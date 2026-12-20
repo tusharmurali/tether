@@ -3,7 +3,6 @@ package claude
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -30,8 +29,6 @@ func TestParse(t *testing.T) {
 			nil},
 		{"tool use", `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"ls"}}]}}`,
 			[]agent.Event{{Kind: agent.ToolUse, Tool: "Bash", ToolID: "toolu_1", ToolInput: json.RawMessage(`{"command":"ls"}`)}}},
-		{"a tool call that says what it is for", `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"ls","description":"List the files"}}]}}`,
-			[]agent.Event{{Kind: agent.ToolUse, Tool: "Bash", ToolID: "toolu_1", ToolInput: json.RawMessage(`{"command":"ls","description":"List the files"}`), ToolAbout: "List the files"}}},
 		{"tool calls made together", `{"type":"assistant","message":{"content":[{"type":"text","text":"Both."},{"type":"tool_use","id":"toolu_1","name":"Read","input":{}},{"type":"tool_use","id":"toolu_2","name":"Grep","input":{}}]}}`,
 			[]agent.Event{{Kind: agent.ToolUse, Tool: "Read", ToolID: "toolu_1", ToolInput: json.RawMessage(`{}`)},
 				{Kind: agent.ToolUse, Tool: "Grep", ToolID: "toolu_2", ToolInput: json.RawMessage(`{}`)}}},
@@ -166,6 +163,9 @@ func TestSendWritesPriority(t *testing.T) {
 		if err := json.Unmarshal([]byte(l), &line); err != nil {
 			t.Fatalf("line %q: %v", l, err)
 		}
+		if !strings.Contains(l, `"parent_tool_use_id":null`) {
+			t.Errorf("line %q does not say that it is no tool's result", l)
+		}
 		got = append(got, line.Priority+"/"+line.Origin.Kind)
 	}
 	if want := []string{"/", "next/", "now/human", "later/"}; !slices.Equal(got, want) {
@@ -174,22 +174,21 @@ func TestSendWritesPriority(t *testing.T) {
 }
 
 // A job's prompt is declared as a scheduled run, which Claude Code takes only
-// from a process started for it, and one from outside the chat as text that
-// nobody typed.
-func TestSendSaysWhereAMessageComesFrom(t *testing.T) {
+// from a process started for it.
+func TestSendDeclaresAScheduledRun(t *testing.T) {
 	dir := t.TempDir()
 	s, err := (&Agent{Command: script(t, "#!/bin/sh\nprintf '%s' \"$CLAUDE_CODE_HOST_SCHEDULED_RUN\" > env\ncat > input")}).Start(context.Background(), agent.Options{Dir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	for _, m := range []agent.Message{{Text: "x"}, {Text: "x", Source: agent.Scheduled, Priority: agent.Now}, {Text: "x", Source: agent.Outside}} {
+	for _, m := range []agent.Message{{Text: "x"}, {Text: "x", Scheduled: true, Priority: agent.Now}} {
 		if err := s.Send(m); err != nil {
 			t.Fatal(err)
 		}
 	}
 	var lines []string
-	for deadline := time.Now().Add(5 * time.Second); len(lines) < 3 && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(5 * time.Second); len(lines) < 2 && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		b, _ := os.ReadFile(filepath.Join(dir, "input"))
 		lines = strings.Split(strings.TrimSpace(string(b)), "\n")
 	}
@@ -199,15 +198,13 @@ func TestSendSaysWhereAMessageComesFrom(t *testing.T) {
 			Origin struct {
 				Kind, Subkind, FireReason string
 			} `json:"origin"`
-			Synthetic bool `json:"isSynthetic"`
-			Composed  bool `json:"client_composed"`
 		}
 		if err := json.Unmarshal([]byte(l), &line); err != nil {
 			t.Fatalf("line %q: %v", l, err)
 		}
-		got = append(got, fmt.Sprint(line.Origin.Kind, "/", line.Origin.Subkind, "/", line.Origin.FireReason, "/", line.Synthetic, "/", line.Composed))
+		got = append(got, line.Origin.Kind+"/"+line.Origin.Subkind+"/"+line.Origin.FireReason)
 	}
-	if want := []string{"///false/false", "task-notification/scheduled-trigger/scheduled/false/false", "///true/true"}; !slices.Equal(got, want) {
+	if want := []string{"//", "task-notification/scheduled-trigger/scheduled"}; !slices.Equal(got, want) {
 		t.Errorf("lines carry %q, want %q", got, want)
 	}
 	if env, _ := os.ReadFile(filepath.Join(dir, "env")); string(env) != "1" {
@@ -241,14 +238,14 @@ func TestSessionLifecycle(t *testing.T) {
 	}
 }
 
-func TestKilledFromOutside(t *testing.T) {
+func TestExitInAnError(t *testing.T) {
 	a := &Agent{Command: script(t, "#!/bin/sh\nkill -KILL $$\n")}
 	s, err := a.Start(context.Background(), agent.Options{Dir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ev := next(t, s, agent.Killed); !strings.Contains(ev.Err, "SIGKILL") {
-		t.Errorf("killed event = %+v", ev)
+	if ev := next(t, s, agent.Exited); ev.Err != "signal: killed" {
+		t.Errorf("exit event = %+v", ev)
 	}
 	if _, open := <-s.Events(); open {
 		t.Error("events still open after the process was killed")
@@ -279,7 +276,10 @@ func TestWrapped(t *testing.T) {
 	if s, err = a.Start(context.Background(), agent.Options{Dir: t.TempDir(), Wrap: wrap}); err != nil {
 		t.Fatal(err)
 	}
-	next(t, s, agent.Killed)
+	// The wrapper passes the kill on as it likes: as a signal or as a status.
+	if ev := next(t, s, agent.Exited); ev.Err == "" {
+		t.Errorf("exit event = %+v", ev)
+	}
 }
 
 func TestCloseKillsAProcessThatIgnoresInput(t *testing.T) {

@@ -51,11 +51,10 @@ type actor struct {
 	pending   []sent
 	turn      *turn
 	last      request
-	token     string          // lets the running agent process act for this conversation
-	origin    chat.Message    // the message the process is working for; guarded by m.mu
-	unasked   bool            // nobody typed what the process is working on; guarded by m.mu
-	mute      bool            // the agent asked that this run post nothing; guarded by m.mu
-	quoted    map[string]bool // the messages already shown to the agent as replied to
+	token     string       // lets the running agent process act for this conversation
+	origin    chat.Message // the message the process is working for; guarded by m.mu
+	unasked   bool         // nobody typed what the process is working on; guarded by m.mu
+	mute      bool         // the agent asked that this run post nothing; guarded by m.mu
 	stopping  bool
 	deferred  []request // fresh requests waiting for the running one to end
 	heard     time.Time // when the agent last produced output or was sent a message
@@ -128,10 +127,10 @@ func (a *actor) deadline() (at time.Time, why string) {
 		}
 	default:
 		if cfg.RunTimeout > 0 {
-			at, why = a.pending[0].at.Add(cfg.RunTimeout), "Stopped: the run took longer than "+short(cfg.RunTimeout)+"."
+			at, why = a.pending[0].at.Add(cfg.RunTimeout), "Stopped: the run took longer than "+cfg.RunTimeout.String()+"."
 		}
 		if t := a.heard.Add(cfg.RunIdleTimeout); cfg.RunIdleTimeout > 0 && (at.IsZero() || t.Before(at)) {
-			at, why = t, "Stopped: no output for "+short(cfg.RunIdleTimeout)+"."
+			at, why = t, "Stopped: no output for "+cfg.RunIdleTimeout.String()+"."
 		}
 	}
 	return at, why
@@ -154,7 +153,7 @@ func (a *actor) request(ctx context.Context, req request) {
 		if err := a.m.store.ClearSession(a.scope); err != nil {
 			a.m.log.Error("clear session", "scope", a.scope, "err", err)
 		}
-		a.sessionID, a.quoted = "", nil
+		a.sessionID = ""
 		a.m.say(ctx, req, "Started a new session.")
 	case text == "/stop":
 		if len(a.pending) == 0 {
@@ -185,21 +184,16 @@ func (a *actor) send(ctx context.Context, req request, text string) {
 		a.deferred = append(a.deferred, req) // it needs a process of its own, once this run ends
 		return
 	}
-	rotate := cfg.Rotate
-	idle := a.sess != nil && len(a.pending) == 0
-	if idle && (req.Fresh || other || rotate > 0 && time.Since(a.quiet) > rotate) {
+	if a.sess != nil && len(a.pending) == 0 && (req.Fresh || other) {
 		a.cool()
 	}
 	if a.sess == nil {
-		resume, used, err := a.m.store.Session(a.scope)
+		resume, err := a.m.store.Session(a.scope)
 		if err != nil {
 			a.m.log.Error("load session", "scope", a.scope, "err", err)
 		}
-		if req.Fresh || rotate > 0 && time.Since(used) > rotate {
+		if req.Fresh {
 			resume = ""
-		}
-		if resume == "" {
-			a.quoted = nil // a new session has read nothing
 		}
 		opts := agent.Options{Dir: cfg.Dir, Dirs: cfg.Dirs, Resume: resume, Prompt: cfg.Prompt}
 		if cfg.ToolsURL != "" {
@@ -217,13 +211,7 @@ func (a *actor) send(ctx context.Context, req request, text string) {
 	if !req.Unasked {
 		text = a.inContext(ctx, req.Msg, text)
 	}
-	m := agent.Message{ID: uuid.NewString(), Text: text}
-	switch {
-	case req.Scheduled:
-		m.Source = agent.Scheduled
-	case req.Unasked:
-		m.Source = agent.Outside
-	}
+	m := agent.Message{ID: uuid.NewString(), Text: text, Scheduled: req.Unasked}
 	if len(a.pending) > 0 {
 		m.Priority = cfg.Priority
 	}
@@ -267,10 +255,9 @@ func (a *actor) react(ctx context.Context, req request) (clear func()) {
 	}
 }
 
-// start runs an agent process for a sender, or for the bot itself when there
-// is none: nobody sent a webhook's prompt.
+// start runs an agent process for a sender.
 func (a *actor) start(ctx context.Context, from string, opts agent.Options) (agent.Session, error) {
-	if cfg := a.m.cfg(); from != "" && len(cfg.Private) > 0 {
+	if cfg := a.m.cfg(); len(cfg.Private) > 0 {
 		wrap, err := sandbox.Command(cfg.PrivateDir, from, cfg.Private)
 		if err != nil {
 			return nil, err
@@ -300,7 +287,7 @@ func (a *actor) event(ctx context.Context, ev agent.Event) {
 	case agent.ToolUse:
 		t := a.begin(ctx)
 		t.stepped = true
-		t.view.Items = append(t.view.Items, chat.Item{Kind: chat.Tool, ID: ev.ToolID, Tool: ev.Tool, About: ev.ToolAbout, Text: bounded(string(ev.ToolInput)), At: time.Now()})
+		t.view.Items = append(t.view.Items, chat.Item{Kind: chat.Tool, ID: ev.ToolID, Tool: ev.Tool, Text: bounded(string(ev.ToolInput)), At: time.Now()})
 		a.show()
 	case agent.ToolResult:
 		t := a.begin(ctx)
@@ -315,7 +302,7 @@ func (a *actor) event(ctx context.Context, ev agent.Event) {
 		t.view.Items = []chat.Item{{Text: "Compacted the conversation."}}
 		t.stepped = true // what it writes next is a new paragraph
 		a.show()
-	case agent.Killed:
+	case agent.Exited:
 		a.cause = ev.Err
 	case agent.TurnEnd:
 		t := a.begin(ctx)
@@ -493,7 +480,7 @@ func (a *actor) status() string {
 	}
 	id := a.sessionID
 	if id == "" {
-		id, _, _ = a.m.store.Session(a.scope)
+		id, _ = a.m.store.Session(a.scope)
 	}
 	if id == "" {
 		id = "none"
@@ -509,16 +496,4 @@ func bounded(input string) string {
 		return input
 	}
 	return strings.ToValidUTF8(input[:max], "") + "…"
-}
-
-// short writes a duration without its zero units: 30m, not 30m0s.
-func short(d time.Duration) string {
-	s := d.String()
-	if strings.HasSuffix(s, "m0s") {
-		s = strings.TrimSuffix(s, "0s")
-	}
-	if strings.HasSuffix(s, "h0m") {
-		s = strings.TrimSuffix(s, "0m")
-	}
-	return s
 }

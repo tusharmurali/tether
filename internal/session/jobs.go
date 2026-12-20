@@ -8,17 +8,14 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/tusharmurali/tether/internal/chat"
 	"github.com/tusharmurali/tether/internal/sched"
 	"github.com/tusharmurali/tether/internal/store"
 )
 
-// keepTime runs each job when it is due, and passes on prompts from outside
-// the chat, until ctx ends or a drain begins. A job an agent set that came due
-// while the bridge was down runs once, at the start.
+// keepTime runs each job when it is due, until ctx ends or a drain begins. A
+// job that came due while the bridge was down runs once, at the start.
 func (m *Manager) keepTime(ctx context.Context) {
 	daily := time.NewTicker(24 * time.Hour)
 	defer daily.Stop()
@@ -45,8 +42,6 @@ func (m *Manager) keepTime(ctx context.Context) {
 			return
 		case <-m.draining:
 			return
-		case req := <-m.woken:
-			m.dispatch(ctx, req)
 		case now := <-daily.C:
 			m.prune(now)
 		case <-m.poke:
@@ -77,7 +72,7 @@ func (m *Manager) fire(ctx context.Context, j store.Job) time.Time {
 		Scope: j.Scope,
 		Msg:   origin,
 		Text:  fmt.Sprintf("[Job #%d, scheduled %q, is due.]\n\n%s", j.ID, j.Schedule, j.Prompt),
-		Fresh: j.Fresh, Unasked: true, Scheduled: true,
+		Fresh: j.Fresh, Unasked: true,
 	}
 	if j.Fresh {
 		req.Scope += "#job" + strconv.FormatInt(j.ID, 10) // away from the conversation's own session
@@ -226,17 +221,9 @@ func (m *Manager) jobsCommand(scope, args string) string {
 		return "Use /jobs, or /jobs pause, resume or cancel followed by a job number."
 	}
 	if err != nil {
-		return upperFirst(err.Error()) + "."
+		return "That did not work: " + err.Error() + "."
 	}
 	return out
-}
-
-func upperFirst(s string) string {
-	r, n := utf8.DecodeRuneInString(s)
-	if n == 0 {
-		return s
-	}
-	return string(unicode.ToUpper(r)) + s[n:]
 }
 
 // The methods below are what a running agent process may ask of the bridge.

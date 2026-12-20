@@ -78,7 +78,7 @@ func TestCard(t *testing.T) {
 	items := []chat.Item{
 		{Kind: chat.Thought, Text: "They want a list."},
 		{Kind: chat.Text, Text: "Looking."},
-		{Kind: chat.Tool, Tool: "Bash", About: "List the files", Text: `{"command":"ls"}`, Done: true},
+		{Kind: chat.Tool, Tool: "Bash", Text: `{"command":"ls"}`, Done: true},
 		{Kind: chat.Tool, Tool: "Read", Text: `{"file_path":"` + strings.Repeat("a", 100) + `"}`, Done: true, Failed: true},
 		{Kind: chat.Tool, Tool: "Grep", Text: `{}`},
 		{Kind: chat.Text, Text: "Two files."},
@@ -96,23 +96,23 @@ func TestCard(t *testing.T) {
 		"nothing yet, not streaming": {chat.View{Stop: "chat"}, false, []string{"button: Stop"}},
 		"nothing yet, stop off":      {chat.View{Stop: "chat", Settings: map[string]string{"stop": "off"}}, false, nil},
 		"under way": {chat.View{Stop: "chat", Settings: on, Items: items}, true, []string{
-			"panel 🛠️ Tool use · 3 steps (open true): Looking.\n**List the files** · <font color='green'>Succeeded</font>\nBash {\"command\":\"ls\"}\n**Read** · <font color='red'>Failed</font>\nRead {\"file_path\":\"" + strings.Repeat("a", 66) + "…\n**Grep** · <font color='turquoise'>Running</font>\nGrep {}",
+			"panel 🛠️ Tool use · 3 steps (open true): **Bash** · <font color='green'>Succeeded</font>\nBash {\"command\":\"ls\"}\n**Read** · <font color='red'>Failed</font>\nRead {\"file_path\":\"" + strings.Repeat("a", 66) + "…\n**Grep** · <font color='turquoise'>Running</font>\nGrep {}",
 			"panel 💭 Thought (open false): They want a list.",
-			"markdown: Two files.", "button: Stop",
+			"markdown: Looking.\n\nTwo files.", "button: Stop",
 		}},
-		"under way, narration in the answer": {chat.View{Settings: map[string]string{"narration": "answer"}, Items: items[1:]}, false, []string{
-			"panel 🛠️ Tool use · 3 steps (open true): **List the files** · <font color='green'>Succeeded</font>\n**Read** · <font color='red'>Failed</font>\n**Grep** · <font color='turquoise'>Running</font>",
+		"under way, with the defaults": {chat.View{Items: items[1:]}, false, []string{
+			"panel 🛠️ Tool use · 3 steps (open true): **Bash** · <font color='green'>Succeeded</font>\n**Read** · <font color='red'>Failed</font>\n**Grep** · <font color='turquoise'>Running</font>",
 			"markdown: Looking.\n\nTwo files.",
 		}},
-		"under way, steps off": {chat.View{Settings: map[string]string{"steps": "off"}, Items: items[1:]}, false, []string{"markdown: Two files."}},
+		"under way, steps off": {chat.View{Settings: map[string]string{"steps": "off"}, Items: items[1:]}, false, []string{"markdown: Looking.\n\nTwo files."}},
 		"finished": {chat.View{State: chat.Done, Stop: "chat", Settings: on, Items: timed, Took: 83400 * time.Millisecond,
 			Usage: chat.Usage{InputTokens: 45200, OutputTokens: 310}}, false, []string{
-			"panel 🛠️ Tool use for 1m 5s · Show 2 steps (open true): **List the files (340 ms)** · <font color='green'>Succeeded</font>\nBash {\"command\":\"ls\"}\n**Read (5.0 s)** · <font color='green'>Succeeded</font>\nRead ",
+			"panel 🛠️ Tool use for 1m5s · Show 2 steps (open true): **Bash (340ms)** · <font color='green'>Succeeded</font>\nBash {\"command\":\"ls\"}\n**Read (5s)** · <font color='green'>Succeeded</font>\nRead ",
 			"markdown: Looking.",
 			"markdown: 1m23s · 2 steps · 45200 tokens in, 310 out",
 		}},
 		"finished, steps collapsed": {chat.View{State: chat.Done, Settings: map[string]string{"steps": "collapsed"}, Items: items[1:3]}, false, []string{
-			"panel 🛠️ Tool use · Show 1 step (open false): **List the files** · <font color='green'>Succeeded</font>", "markdown: Looking."}},
+			"panel 🛠️ Tool use · Show 1 step (open false): **Bash** · <font color='green'>Succeeded</font>", "markdown: Looking."}},
 		"finished, footer off":   {chat.View{State: chat.Done, Items: items[1:2], Took: time.Second}, false, []string{"markdown: Looking."}},
 		"finished with no words": {chat.View{State: chat.Done}, false, []string{"markdown: Done."}},
 		"stopped":                {chat.View{State: chat.Stopped, Items: items[1:2]}, false, []string{"markdown: Looking.\n\nStopped."}},
@@ -145,18 +145,16 @@ func TestCard(t *testing.T) {
 	}
 }
 
-// In the steps a tool call is bold with how it went, and what the agent
-// wrote is not.
-func TestToolCallsAreSetApartFromWhatWasWritten(t *testing.T) {
-	v := chat.View{State: chat.Done, Settings: map[string]string{"steps": "collapsed", "narration": "steps", "reasoning": "collapsed"}, Items: []chat.Item{
+// In the steps a tool call is bold with how it went.
+func TestToolCallIsBoldWithHowItWent(t *testing.T) {
+	v := chat.View{State: chat.Done, Settings: map[string]string{"steps": "collapsed", "reasoning": "collapsed"}, Items: []chat.Item{
 		{Kind: chat.Thought, Text: "Hm."}, {Kind: chat.Text, Text: "Looking."}, {Kind: chat.Tool, Tool: "Bash", Done: true},
-		{Kind: chat.Tool, Tool: "Glob", About: "Find *_test.go", Done: true}, {Kind: chat.Text, Text: "Done"}}}
+		{Kind: chat.Tool, Tool: "mcp__tether__send_file", Done: true}, {Kind: chat.Text, Text: "Done"}}}
 	c := card(v, "Done")
 	for _, want := range []string{
-		`"content":"**Find \\*\\_test.go** · `,
-		`{"content":"🛠️ Tool use · Show 2 steps","i18n_content":{"en_us":"🛠️ Tool use · Show 2 steps","zh_cn":"🛠️ 工具执行 · 查看 2 个步骤"},"tag":"plain_text","text_color":"grey","text_size":"notation"}`,
-		`"content":"💭 Thought","i18n_content":{"en_us":"💭 Thought","zh_cn":"💭 思考"},"tag":"markdown"`,
-		`{"content":"Looking.","tag":"plain_text","text_size":"notation"}`,
+		`"content":"**mcp\\_\\_tether\\_\\_send\\_file** · `,
+		`{"content":"🛠️ Tool use · Show 2 steps","tag":"plain_text","text_color":"grey","text_size":"notation"}`,
+		`{"content":"💭 Thought","tag":"plain_text","text_color":"grey","text_size":"notation"}`,
 		`{"content":"**Bash** · <font color='green'>Succeeded</font>","tag":"lark_md","text_size":"notation"}`,
 	} {
 		if !strings.Contains(c, want) {
@@ -202,7 +200,7 @@ func TestToolCallShowsWhatItReturned(t *testing.T) {
 func TestCardSummaryIsTheAnswer(t *testing.T) {
 	v := chat.View{State: chat.Done, Settings: map[string]string{"steps": "collapsed"}, Items: []chat.Item{
 		{Kind: chat.Tool, Tool: "Bash", Done: true}, {Kind: chat.Text, Text: "Done"}}}
-	said, want := "**Done.**\n\n- `one`\n- "+strings.Repeat("x", 120), "Done. - one - "+strings.Repeat("x", 106)+"…"
+	said, want := "**Done.**\n\n- `one`\n- "+strings.Repeat("x", 120), "**Done.** - `one` - "+strings.Repeat("x", 100)+"…"
 	var c struct {
 		Config struct {
 			Summary struct{ Content string }
@@ -301,11 +299,10 @@ func TestReplyStreamsTheAnswer(t *testing.T) {
 	tool := chat.Item{Kind: chat.Tool, Tool: "Bash"}
 	update(view(chat.Running, chat.Item{Text: "One"}, tool))
 	expect("a step", whole)
-	// What was written before the step is listed with it from now on.
 	update(view(chat.Running, chat.Item{Text: "One"}, tool, chat.Item{Text: "T"}))
-	expect("the answer after a step", whole)
+	expect("the answer after a step", written)
 	update(view(chat.Running, chat.Item{Text: "One"}, tool, chat.Item{Text: "Two"}))
-	if body := expect("more of the answer after a step", written); body["content"] != "Two" || body["sequence"] != 4.0 {
+	if body := expect("more of the answer after a step", written); body["content"] != "One\n\nTwo" || body["sequence"] != 4.0 {
 		t.Errorf("written: %v", body)
 	}
 	// Once Lark has ended the card's streaming, the whole card is sent.
@@ -334,7 +331,7 @@ func TestReplyStreamsTheAnswer(t *testing.T) {
 	body := expect("the finished reply", "PATCH /cardkit/v1/cards/card/settings", whole)
 	card, _ := body["card"].(map[string]any)
 	data, _ := card["data"].(string)
-	if streaming, got := parts(t, data); streaming || !reflect.DeepEqual(got, []string{"panel 🛠️ Tool use · Show 1 step (open true): One\n**Bash** · <font color='turquoise'>Running</font>", "markdown: Two, three, four."}) {
+	if streaming, got := parts(t, data); streaming || !reflect.DeepEqual(got, []string{"panel 🛠️ Tool use · Show 1 step (open true): **Bash** · <font color='turquoise'>Running</font>", "markdown: One\n\nTwo, three, four."}) {
 		t.Errorf("the finished card: streaming %v, %q", streaming, got)
 	}
 
@@ -347,13 +344,13 @@ func TestReplyStreamsTheAnswer(t *testing.T) {
 func TestLongAnswerTakesSeveralCards(t *testing.T) {
 	c, f := withFakeLark(t)
 	long := chat.Item{Text: strings.Repeat("line\n", maxLines*2+1)}
-	if _, err := c.Send(context.Background(), "oc_1", chat.View{Items: []chat.Item{long}}); err != nil {
+	if _, err := c.Reply(context.Background(), chat.Message{ID: "om_q"}, chat.View{Items: []chat.Item{long}}); err != nil {
 		t.Fatal(err)
 	}
 	if calls, _ := f.taken(); len(calls) != 2 {
 		t.Errorf("an answer being written: %q", calls)
 	}
-	if _, err := c.Send(context.Background(), "oc_1", chat.View{State: chat.Done, Items: []chat.Item{long}}); err != nil {
+	if _, err := c.Reply(context.Background(), chat.Message{ID: "om_q"}, chat.View{State: chat.Done, Items: []chat.Item{long}}); err != nil {
 		t.Fatal(err)
 	}
 	if calls, _ := f.taken(); len(calls) != 3 {
@@ -367,7 +364,7 @@ func TestLongAnswerEndsOnItsLastCard(t *testing.T) {
 	c, f := withFakeLark(t)
 	v := chat.View{State: chat.Stopped, Settings: map[string]string{"footer": "on", "steps": "open"}, Items: []chat.Item{
 		{Kind: chat.Tool, Tool: "Bash"}, {Text: strings.Repeat("line\n", maxLines*2+1)}}}
-	if _, err := c.Send(context.Background(), "oc_1", v); err != nil {
+	if _, err := c.Reply(context.Background(), chat.Message{ID: "om_q"}, v); err != nil {
 		t.Fatal(err)
 	}
 	f.mu.Lock()
@@ -425,7 +422,7 @@ func TestRefusedAnswerIsShownAsWritten(t *testing.T) {
 	}
 
 	// A card sent as it is.
-	if _, err := c.Send(ctx, "oc_1", chat.View{State: chat.Done, Items: []chat.Item{{Text: text}}}); err != nil {
+	if _, err := c.Reply(ctx, chat.Message{ID: "om_q"}, chat.View{State: chat.Done, Items: []chat.Item{{Text: text}}}); err != nil {
 		t.Fatal(err)
 	}
 	if calls, body := f.taken(); len(calls) != 2 || plain(body, "content") != "div plain_text "+text {
@@ -433,7 +430,7 @@ func TestRefusedAnswerIsShownAsWritten(t *testing.T) {
 	}
 
 	// A card that was being written.
-	r, err := c.Send(ctx, "oc_1", chat.View{})
+	r, err := c.Reply(ctx, chat.Message{ID: "om_q"}, chat.View{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -490,13 +487,13 @@ func TestAttach(t *testing.T) {
 		body["msg_type"] != "image" || body["content"] != `{"image_key":"img_1"}` {
 		t.Errorf("an image: %q, %v", calls, body)
 	}
-	// Anything else is posted as a file; with no message to go under, in the chat.
-	if err := c.Attach(context.Background(), chat.Message{ChatID: "oc_1"}, pdf); err != nil {
+	// Anything else is posted as a file.
+	if err := c.Attach(context.Background(), chat.Message{ID: "om_q", ChatID: "oc_1"}, pdf); err != nil {
 		t.Fatal(err)
 	}
 	calls, body = f.taken()
-	if want := []string{"POST /im/v1/files", "POST /im/v1/messages"}; !slices.Equal(calls, want) ||
-		body["msg_type"] != "file" || body["content"] != `{"file_key":"file_1"}` || body["receive_id"] != "oc_1" {
+	if want := []string{"POST /im/v1/files", "POST /im/v1/messages/om_q/reply"}; !slices.Equal(calls, want) ||
+		body["msg_type"] != "file" || body["content"] != `{"file_key":"file_1"}` {
 		t.Errorf("a file: %q, %v", calls, body)
 	}
 	if err := c.Attach(context.Background(), chat.Message{ChatID: "oc_1"}, filepath.Join(dir, "missing")); err == nil {

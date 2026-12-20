@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -25,9 +24,6 @@ type Config struct {
 	Run     Run     `toml:"run"`
 	// Chats holds settings for single chats, by chat ID.
 	Chats map[string]ChatOverride `toml:"chats"`
-	HTTP  HTTP                    `toml:"http"`
-	// Webhook is keyed by name: lower-case letters, digits, - and _.
-	Webhook map[string]Webhook `toml:"webhook"`
 	// State is the directory for the bridge's database and lock file.
 	State string `toml:"state"`
 	// Timezone is the zone job times are read and shown in, such as
@@ -59,8 +55,7 @@ type Agent struct {
 	// that sender's copy there, empty at first, and cannot see anyone else's.
 	// A conversation is still shared: when someone else speaks in it, the
 	// agent is restarted on their copies and resumes the session, so the
-	// agent's own session files must not be under a private path. A run
-	// nobody sent, such as a webhook's, sees the real paths. It needs
+	// agent's own session files must not be under a private path. It needs
 	// bubblewrap, so Linux.
 	Private []string `toml:"private"`
 }
@@ -81,15 +76,10 @@ type Chat struct {
 	Ack            string        `toml:"ack"`
 	UpdateInterval time.Duration `toml:"update_interval"`
 	Settings
-	// Reach lists the chats, by ID or name, that an agent may read and post
-	// in besides the one it is answering.
-	Reach []string `toml:"reach"`
 }
 
 // ChatOverride is one chat's own settings. What it leaves out follows [chat].
 type ChatOverride struct {
-	// Name is another way to refer to the chat, here and for agents.
-	Name string `toml:"name"`
 	Settings
 }
 
@@ -112,10 +102,6 @@ type Settings struct {
 	// Outputs is whether each tool call is listed with what it returned:
 	// "on", "off", or "errors" for only the calls that failed.
 	Outputs string `toml:"outputs"`
-	// Narration is where what the agent writes before a tool call goes:
-	// "answer", or "steps" for the list of tool calls, which leaves the answer
-	// to be what it writes after the last one.
-	Narration string `toml:"narration"`
 	// Reasoning is whether a reply shows the agent's reasoning: "open",
 	// "collapsed" for text that opens when clicked, or "off".
 	Reasoning string `toml:"reasoning"`
@@ -132,35 +118,10 @@ type Settings struct {
 
 // Map returns the value of each of chat.Settings, by name.
 func (s Settings) Map() map[string]string {
-	return map[string]string{"respond": s.Respond, "bots": s.Bots, "steps": s.Steps, "inputs": s.Inputs, "outputs": s.Outputs,
-		"narration": s.Narration, "reasoning": s.Reasoning, "footer": s.Footer, "streaming": s.Streaming, "stop": s.Stop}
+	return map[string]string{"respond": s.Respond, "bots": s.Bots, "steps": s.Steps, "inputs": s.Inputs, "outputs": s.Outputs, "reasoning": s.Reasoning, "footer": s.Footer, "streaming": s.Streaming, "stop": s.Stop}
 }
 
-// HTTP is the listener for webhooks. It is off unless Listen is set.
-type HTTP struct {
-	Listen string `toml:"listen"` // such as "127.0.0.1:8787"
-}
-
-// Webhook wakes the agent in a chat when a signed request arrives at
-// /webhook/<name>.
-type Webhook struct {
-	Chat       string `toml:"chat"`        // by ID or name
-	SecretFile string `toml:"secret_file"` // signs each request; see package trigger
-	Prompt     string `toml:"prompt"`      // what the agent is told; the request's body follows it
-	Fresh      bool   `toml:"fresh"`       // each run starts without the chat's history
-}
-
-// ChatID resolves a chat given by ID or name.
-func (c Config) ChatID(ref string) string {
-	for id, chat := range c.Chats {
-		if chat.Name == ref {
-			return id
-		}
-	}
-	return ref
-}
-
-// Session sets how long agent processes and their sessions are kept. A zero
+// Session sets how long agent processes are kept. A zero
 // value turns that limit off.
 type Session struct {
 	// Idle is how long an agent process stays warm after its last turn. The
@@ -169,9 +130,6 @@ type Session struct {
 	// MaxWarm is the most idle agent processes kept; the longest idle is
 	// closed first.
 	MaxWarm int `toml:"max_warm"`
-	// Rotate starts a fresh agent session for a conversation that has been
-	// quiet this long.
-	Rotate time.Duration `toml:"rotate"`
 }
 
 // Run limits a single run. A zero value turns that limit off.
@@ -188,7 +146,7 @@ func Default() Config {
 	return Config{
 		Agent: Agent{Command: "claude", Dir: "~"},
 		Chat: Chat{Priority: "next", Ack: "Typing", UpdateInterval: 300 * time.Millisecond,
-			Settings: Settings{Respond: "mention", Bots: "ignore", Steps: "collapsed", Inputs: "off", Outputs: "errors", Narration: "answer", Reasoning: "off", Footer: "off", Streaming: "on", Stop: "button"}},
+			Settings: Settings{Respond: "mention", Bots: "ignore", Steps: "collapsed", Inputs: "off", Outputs: "errors", Reasoning: "off", Footer: "off", Streaming: "on", Stop: "button"}},
 		Session: Session{Idle: 30 * time.Minute, MaxWarm: 8},
 		Run:     Run{Drain: 5 * time.Minute},
 		State:   "~/.local/state/tether",
@@ -218,12 +176,6 @@ func Load(path string) (Config, error) {
 			return c, fmt.Errorf("%s: agent.private: %q is not an absolute path", path, p)
 		}
 	}
-	for n, hook := range c.Webhook {
-		if hook.SecretFile, err = expand(hook.SecretFile); err != nil {
-			return c, err
-		}
-		c.Webhook[n] = hook
-	}
 	if c.Timezone != "" {
 		if c.location, err = time.LoadLocation(c.Timezone); err != nil {
 			return c, fmt.Errorf("%s: timezone: %v", path, err)
@@ -243,16 +195,13 @@ func Load(path string) (Config, error) {
 	return c, nil
 }
 
-var name = regexp.MustCompile(`^[a-z0-9_-]+$`)
-
-// check validates the settings added on top of the smallest config.
+// check validates what a chat's settings may be.
 func (c Config) check() error {
 	for key, allowed := range chat.Settings {
 		if v := c.Chat.Settings.Map()[key]; !slices.Contains(allowed, v) {
 			return fmt.Errorf("chat.%s is %q; it must be one of: %s", key, v, strings.Join(allowed, ", "))
 		}
 	}
-	names := map[string]bool{}
 	for id, own := range c.Chats {
 		for key, allowed := range chat.Settings {
 			// An empty setting follows [chat].
@@ -260,32 +209,14 @@ func (c Config) check() error {
 				return fmt.Errorf("chats.%s.%s is %q; it must be one of: %s", id, key, v, strings.Join(allowed, ", "))
 			}
 		}
-		if own.Name != "" && names[own.Name] {
-			return fmt.Errorf("two chats are named %q", own.Name)
-		}
-		names[own.Name] = true
-	}
-	for n, hook := range c.Webhook {
-		switch {
-		case !name.MatchString(n):
-			return fmt.Errorf("webhook name %q may hold only lower-case letters, digits, - and _", n)
-		case c.HTTP.Listen == "":
-			return fmt.Errorf("webhook.%s needs http.listen to be set", n)
-		case hook.Chat == "" || hook.SecretFile == "" || hook.Prompt == "":
-			return fmt.Errorf("webhook.%s needs chat, secret_file and prompt", n)
-		}
 	}
 	return nil
 }
 
-// Secret reads the app secret.
-func (l Lark) Secret() (string, error) { return secret(l.AppSecretFile) }
-
-// Secret reads the secret that signs the webhook's requests.
-func (w Webhook) Secret() (string, error) { return secret(w.SecretFile) }
-
-// secret reads a secret from a file, refusing one other users can read.
-func secret(path string) (string, error) {
+// Secret reads the app secret from its file, refusing one other users can
+// read.
+func (l Lark) Secret() (string, error) {
+	path := l.AppSecretFile
 	info, err := os.Stat(path)
 	if err != nil {
 		return "", err

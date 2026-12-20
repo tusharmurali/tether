@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -16,11 +15,10 @@ import (
 
 // backend records what it was asked.
 type backend struct {
-	chats []string
 	asked []string
 }
 
-func (b *backend) Offers() (string, []string) { return "UTC", b.chats }
+func (b *backend) Zone() string { return "UTC" }
 func (b *backend) AddJob(token, schedule, prompt string, fresh bool) (string, error) {
 	b.asked = append(b.asked, token+" "+schedule+" "+prompt)
 	return "Added #1", nil
@@ -29,11 +27,8 @@ func (b *backend) ListJobs(string) (string, error) { return "No jobs.", nil }
 func (b *backend) ChangeJob(string, string, int64) (string, error) {
 	return "", errors.New("no such job")
 }
-func (b *backend) Send(context.Context, string, string, string) (string, error) {
-	return "Sent.", nil
-}
-func (b *backend) History(_ context.Context, _, chat string, count int) (string, error) {
-	return strings.TrimSpace(fmt.Sprint(count, " messages ", chat)), nil
+func (b *backend) History(_ context.Context, _ string, count int) (string, error) {
+	return fmt.Sprint(count, " messages"), nil
 }
 func (b *backend) Attach(_ context.Context, _, path string) (string, error) {
 	return "Sent " + path, nil
@@ -86,7 +81,7 @@ func TestTools(t *testing.T) {
 	b := &backend{}
 	session := connect(t, b)
 	if got := names(t, session); !slices.Equal(got, []string{"approve", "change_job", "list_jobs", "read_messages", "schedule_job", "send_file", "stay_quiet"}) {
-		t.Errorf("tools = %v; the ones with nothing to reach are left out", got)
+		t.Errorf("tools = %v", got)
 	}
 
 	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "schedule_job",
@@ -103,9 +98,9 @@ func TestTools(t *testing.T) {
 		t.Errorf("read_messages = %+v, %v", res, err)
 	}
 	res, err = session.CallTool(context.Background(), &mcp.CallToolParams{Name: "read_messages",
-		Arguments: map[string]any{"chat": "ops", "count": 5}})
-	if err != nil || res.IsError || text(res) != "5 messages ops" {
-		t.Errorf("read_messages of another chat = %+v, %v", res, err)
+		Arguments: map[string]any{"count": 5}})
+	if err != nil || res.IsError || text(res) != "5 messages" {
+		t.Errorf("read_messages with a count = %+v, %v", res, err)
 	}
 
 	res, err = session.CallTool(context.Background(), &mcp.CallToolParams{Name: "send_file",
@@ -138,13 +133,5 @@ func TestApprove(t *testing.T) {
 	}
 	if !slices.Contains(b.asked, `secret Bash {"x":1}`) {
 		t.Errorf("the backend was asked %q", b.asked)
-	}
-}
-
-func TestToolsFollowWhatIsSetUp(t *testing.T) {
-	session := connect(t, &backend{chats: []string{"ops"}})
-	want := []string{"approve", "change_job", "list_jobs", "read_messages", "schedule_job", "send_file", "send_message", "stay_quiet"}
-	if got := names(t, session); !slices.Equal(got, want) {
-		t.Errorf("tools = %v, want %v", got, want)
 	}
 }
