@@ -144,19 +144,20 @@ func TestStepIsPlainText(t *testing.T) {
 	}
 }
 
-// The card's line in the list of chats is the end of the answer on one line:
-// not a panel's title, and not what the agent wrote before its last tool
-// call.
+// The card's line in the list of chats is the end of the answer on one line
+// of plain text: not a panel's title, and not what the agent wrote before
+// its last tool call.
 func TestCardSummaryIsTheAnswer(t *testing.T) {
-	said, want := "**Done.**\n\n- `one`\n- "+strings.Repeat("x", 120), "**Done.** - `one` - "+strings.Repeat("x", 100)+"…"
+	said, want := "**Done.**\n\n- `one`\n- "+strings.Repeat("x", 120), "Done. - one - "+strings.Repeat("x", 106)+"…"
 	v := chat.View{State: chat.Done, Settings: map[string]string{"steps": "collapsed"}, Items: []chat.Item{
 		{Kind: chat.Text, Text: "Looking."}, {Kind: chat.Tool, Tool: "Bash"}, {Kind: chat.Text, Text: said}}}
 	var c struct {
 		Config struct {
 			Summary struct{ Content string }
+			Width   string `json:"width_mode"`
 		}
 	}
-	if err := json.Unmarshal([]byte(card(v, v.Text())), &c); err != nil || c.Config.Summary.Content != want {
+	if err := json.Unmarshal([]byte(card(v, v.Text())), &c); err != nil || c.Config.Summary.Content != want || c.Config.Width != "fill" {
 		t.Errorf("the summary: %q, %v", c.Config.Summary.Content, err)
 	}
 }

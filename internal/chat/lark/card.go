@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -137,14 +138,18 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 		}
 		elements = append(elements, map[string]any{"tag": "column_set", "columns": columns})
 	}
-	config := map[string]any{"streaming_mode": streams(v)}
+	// A card is as wide as the chat, so that a table or a line of code has
+	// the room the chat has.
+	config := map[string]any{"streaming_mode": streams(v), "width_mode": "fill"}
 	// Left to itself, Lark writes the card's line in the list of chats from the
 	// first words in the card, which are a panel's title when it has a panel.
 	// Lark says there that a streaming card is being written. The line is one
-	// line, so the answer's line breaks become spaces. It is the end of the
-	// answer, which is what the run came to.
+	// line of plain text, so the answer's line breaks become spaces and its
+	// Markdown marks go. It is the end of the answer, which is what the run
+	// came to.
 	if !streams(v) {
-		config["summary"] = map[string]any{"content": cut(strings.Join(strings.Fields(cmp.Or(v.Last(), answer, v.Note)), " "), 120)}
+		said := marks.ReplaceAllString(cmp.Or(v.Last(), answer), "")
+		config["summary"] = map[string]any{"content": cut(strings.Join(strings.Fields(cmp.Or(said, v.Note)), " "), 120)}
 	}
 	var b strings.Builder
 	enc := json.NewEncoder(&b)
@@ -152,6 +157,9 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 	enc.Encode(map[string]any{"schema": "2.0", "config": config, "body": map[string]any{"elements": elements}})
 	return strings.TrimSuffix(b.String(), "\n")
 }
+
+// marks are the characters Markdown marks text with.
+var marks = regexp.MustCompile("[*_`#>\\[\\]()~]")
 
 // button returns a card element whose press is sent to the bridge with value.
 func button(label, kind string, value map[string]any) map[string]any {

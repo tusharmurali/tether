@@ -7,7 +7,7 @@ It keeps one agent process running per conversation. A second message goes to a 
 ## What it does
 
 - One session per chat, and per thread in a chat with threads. A message sent while a run is going reaches the agent in the same run.
-- The message gets a reaction when it arrives. The reply card appears then too, while what the message refers to is looked up, and fills in as the agent works, with a Stop button while it runs. Each chat or thread chooses what it shows: the tool calls, a footer with the time and tokens used, and whether Lark types the answer out. The list of chats shows the start of the answer.
+- The message gets a reaction when it arrives. The reply card appears then too, while what the message refers to is looked up, and fills in as the agent works, with a Stop button while it runs. Each chat or thread chooses what it shows: the tool calls, a footer with the time and tokens used, and whether Lark types the answer out. The list of chats shows the end of the answer.
 - When the agent needs permission for a tool call, the person it is working for gets Allow and Deny buttons in the chat.
 - The agent can schedule jobs for itself: a reminder, a follow-up or a recurring check.
 - Access lists say who the bot answers. On Linux with bubblewrap, each sender can have private paths, so a sender's agent sees only that sender's logins.
@@ -60,6 +60,7 @@ The log has a `turn` line for each turn, which says where the time went: `delive
 | `/new` | Start a new session |
 | `/stop` | Stop the running turn |
 | `/status` | Show the session and what is running |
+| `/help` | List these commands |
 | `/jobs` | List jobs; `/jobs pause 3`, `/jobs resume 3`, `/jobs cancel 3` |
 | `/set` | Show or change a setting for this chat or thread: `/set steps collapsed`, `/set footer default`, `/set respond always` |
 
@@ -125,7 +126,7 @@ The steps are in a panel whose title counts them. Each tool call is a line with 
 
 While the agent thinks, a running reply says so. Claude Code does not report what it thinks.
 
-A reply's line in the list of chats is the end of the answer: what the agent wrote after its last tool call.
+A reply's line in the list of chats is the end of the answer, what the agent wrote after its last tool call, without its Markdown marks. A card is as wide as the chat.
 
 The footer shows the tokens Claude Code reports for the turn. It reports a subagent's tokens only in a total for the whole session, so the footer leaves them out.
 

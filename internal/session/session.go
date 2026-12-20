@@ -178,7 +178,7 @@ func (m *Manager) handle(ctx context.Context, msg chat.Message) string {
 	}
 	if msg.Stop != "" { // a reply's stop control was pressed
 		m.submit(ctx, request{ID: "stop-" + uuid.NewString(), Scope: msg.Stop, Msg: msg, Text: "/stop"})
-		return ""
+		return "Stopping."
 	}
 	if m.wanted(msg) {
 		m.submit(ctx, request{ID: msg.ID, Scope: msg.Scope(), Msg: msg, At: time.Now(), Text: msg.Text})

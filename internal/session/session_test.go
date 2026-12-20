@@ -384,6 +384,10 @@ func TestIgnoresWhatIsNotForTheBot(t *testing.T) {
 	if v, _ := f.chat.reply(t, 2); !strings.Contains(v.Text(), "idle") {
 		t.Errorf("status = %q; a second reply to m1 would have come first", v.Text())
 	}
+	f.chat.in <- direct("m3", "/help")
+	if v, _ := f.chat.reply(t, 3); !strings.Contains(v.Text(), "/new starts a new session") {
+		t.Errorf("help = %q", v.Text())
+	}
 }
 
 func TestEachThreadHasItsOwnSession(t *testing.T) {
@@ -1157,6 +1161,9 @@ func TestStopControl(t *testing.T) {
 		t.Fatal("a running reply has no stop control")
 	}
 	f.chat.in <- chat.Message{ID: "card1", ChatID: "chat", SenderID: "ou_ana", Stop: v.Stop}
+	if said := f.chat.told(t); said != "Stopping." {
+		t.Errorf("whoever pressed the stop control was told %q", said)
+	}
 	if v, _ := f.chat.reply(t, 1); v.State != chat.Stopped || v.Text() != "working" {
 		t.Errorf("after the stop control was pressed, the reply = %+v", v)
 	}

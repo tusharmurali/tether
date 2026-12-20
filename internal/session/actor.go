@@ -179,6 +179,8 @@ func (a *actor) request(ctx context.Context, req request) {
 		a.m.finish(req)
 	case text == "/status":
 		a.m.say(ctx, req, a.status())
+	case text == "/help":
+		a.m.say(ctx, req, help)
 	case command == "/set":
 		a.m.say(ctx, req, a.m.setCommand(req.Msg, args))
 	case command == "/jobs":
@@ -509,6 +511,14 @@ func (a *actor) status() string {
 	}
 	return fmt.Sprintf("State: %s\nSession: %s", state, id)
 }
+
+// help lists the bridge's own commands.
+const help = "/new starts a new session\n" +
+	"/stop stops the running turn\n" +
+	"/status shows the session and what is running\n" +
+	"/jobs lists jobs: /jobs pause 3, /jobs resume 3, /jobs cancel 3\n" +
+	"/set shows or changes a setting for this chat or thread: /set steps open\n" +
+	"Anything else that starts with / goes to the agent."
 
 // bounded cuts a tool call's input, which can be a whole file, down to what
 // a reply could show of it.
