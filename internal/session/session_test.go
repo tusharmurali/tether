@@ -37,6 +37,7 @@ type fakeChat struct {
 	first         map[string]chat.View // each card as it was first posted
 	detail        chat.Detail          // what Detail returns
 	detailed      []chat.Message       // what Detail was asked about
+	detailing     chan struct{}        // when set, Detail waits for it to close
 	attached      []string             // what Attach posted: the message replied to, then the path
 	reactions     []string             // "+emoji message" when one is added, "-emoji message" when removed
 }
@@ -49,6 +50,9 @@ func (c *fakeChat) Attach(_ context.Context, to chat.Message, path string) error
 }
 
 func (c *fakeChat) Detail(_ context.Context, m chat.Message, _ string) chat.Detail {
+	if c.detailing != nil {
+		<-c.detailing
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.detailed = append(c.detailed, m)
@@ -1129,8 +1133,10 @@ func TestAgentIsToldWhatAMessageRefersTo(t *testing.T) {
 	f.chat.in <- ask
 	f.chat.reply(t, 4)
 	sent := f.agent.session(0).sent()
-	if len(sent) != 4 || sent[1] != strings.Replace(want, "[Message: m1]", "[Message: m2]", 1) || sent[2] != "/compact" ||
-		sent[3] != strings.NewReplacer("[Message: m1]", "[Message: m4]", "why?", "/usr/lib is gone").Replace(want) {
+	// The message replied to was quoted the first time, and is not again.
+	again := "[From: Ana (ou_ana)]\n[Message: m2]\n[Chat: Platform (chat)]\n[Attached: /media/m1/a.png]\n\nwhy?"
+	if len(sent) != 4 || sent[1] != again || sent[2] != "/compact" ||
+		sent[3] != strings.NewReplacer("[Message: m2]", "[Message: m4]", "why?", "/usr/lib is gone").Replace(again) {
 		t.Errorf("then the agent was sent %q", sent[1:])
 	}
 	f.chat.mu.Lock()
@@ -1379,6 +1385,31 @@ func TestTiming(t *testing.T) {
 	}
 	if got := (sent{}).timing(); got != nil {
 		t.Errorf("a job's timing = %v", got)
+	}
+}
+
+// The reaction and the reply are posted while the message's context is still
+// being looked up, before the agent has the message.
+func TestReplyDoesNotWaitForTheContext(t *testing.T) {
+	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{Ack: "Typing"})
+	defer f.stop()
+	f.chat.detailing = make(chan struct{})
+	release := sync.OnceFunc(func() { close(f.chat.detailing) })
+	defer release() // before the bridge stops, which waits for the lookup
+
+	f.chat.in <- direct("m1", "hello")
+	if got := f.chat.reacted(t, 1); !slices.Equal(got, []string{"+Typing m1"}) {
+		t.Errorf("reactions = %v", got)
+	}
+	if v, to := f.chat.await(t, 1, func(v chat.View) bool { return v.State == chat.Running }); v.Stop == "" || to != "m1" {
+		t.Errorf("the reply during the lookup = %+v to %s", v, to)
+	}
+	if sent := f.agent.session(0).sent(); len(sent) != 0 {
+		t.Errorf("the agent was sent %q before the lookup ended", sent)
+	}
+	release()
+	if v, _ := f.chat.reply(t, 1); v.Text() != "hi" {
+		t.Errorf("the answer = %+v", v)
 	}
 }
 

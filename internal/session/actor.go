@@ -62,10 +62,11 @@ type actor struct {
 	pending   []sent
 	turn      *turn
 	last      request
-	token     string       // lets the running agent process act for this conversation
-	origin    chat.Message // the message the process is working for; guarded by m.mu
-	unasked   bool         // nobody typed what the process is working on; guarded by m.mu
-	mute      bool         // the agent asked that this run post nothing; guarded by m.mu
+	token     string          // lets the running agent process act for this conversation
+	origin    chat.Message    // the message the process is working for; guarded by m.mu
+	unasked   bool            // nobody typed what the process is working on; guarded by m.mu
+	mute      bool            // the agent asked that this run post nothing; guarded by m.mu
+	quoted    map[string]bool // the messages already shown to the agent as replied to
 	stopping  bool
 	deferred  []request // fresh requests waiting for the running one to end
 	heard     time.Time // when the agent last produced output or was sent a message
@@ -164,7 +165,7 @@ func (a *actor) request(ctx context.Context, req request) {
 		if err := a.m.store.ClearSession(a.scope); err != nil {
 			a.m.log.Error("clear session", "scope", a.scope, "err", err)
 		}
-		a.sessionID = ""
+		a.sessionID, a.quoted = "", nil
 		a.m.say(ctx, req, "Started a new session.")
 	case text == "/stop":
 		if len(a.pending) == 0 {
@@ -207,6 +208,9 @@ func (a *actor) send(ctx context.Context, req request, text string) {
 		if req.Fresh {
 			resume = ""
 		}
+		if resume == "" {
+			a.quoted = nil // a new session has read nothing
+		}
 		opts := agent.Options{Dir: cfg.Dir, Dirs: cfg.Dirs, Resume: resume, Prompt: cfg.Prompt}
 		if cfg.ToolsURL != "" {
 			a.token = uuid.NewString()
@@ -220,6 +224,13 @@ func (a *actor) send(ctx context.Context, req request, text string) {
 		}
 		a.sess, a.from, a.resumed, a.sessionID = sess, req.Msg.SenderID, resume != "", ""
 	}
+	// The reaction and the reply are posted now, while the message's context
+	// is looked up and the agent works, so that neither waits for the chat.
+	clear, began := a.react(ctx, req), a.turn == nil
+	if began {
+		a.begin(ctx)
+		a.show()
+	}
 	if !req.Unasked {
 		text = a.inContext(ctx, req.Msg, text)
 	}
@@ -232,13 +243,10 @@ func (a *actor) send(ctx context.Context, req request, text string) {
 		a.m.log.Error("send to agent", "scope", a.scope, "err", err)
 	}
 	a.heard = time.Now()
-	a.pending = append(a.pending, sent{m.ID, req, a.heard, cold, a.react(ctx, req)})
+	a.pending = append(a.pending, sent{m.ID, req, a.heard, cold, clear})
 	a.m.busy(a, a.pending[0].req)
-	if a.turn == nil {
-		// The reply is posted now, while the agent works, so that it is
-		// there by the time the agent's first words are.
-		a.begin(ctx)
-		a.show()
+	if began {
+		a.turn.asked = a.heard // the turn is timed from when the agent had the message
 	}
 	if err := a.m.store.Start(req.ID); err != nil {
 		a.m.log.Error("start request", "id", req.ID, "err", err)

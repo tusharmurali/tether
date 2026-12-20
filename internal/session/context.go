@@ -15,7 +15,8 @@ import (
 // replies to, and where its attachments were saved. A command for the agent
 // is passed as it is, for the agent reads one only at the start of a message.
 // Until the agent has said what its commands are, any text that starts with
-// a slash is taken for one.
+// a slash is taken for one. The message replied to is quoted once in a
+// session: in a thread, every message replies to the first.
 func (a *actor) inContext(ctx context.Context, msg chat.Message, text string) string {
 	if name, ok := strings.CutPrefix(text, "/"); ok {
 		name, _, _ = strings.Cut(name, " ")
@@ -23,9 +24,19 @@ func (a *actor) inContext(ctx context.Context, msg chat.Message, text string) st
 			return text
 		}
 	}
+	if a.quoted[msg.ReplyTo] {
+		msg.ReplyTo = "" // the agent has read it already
+	}
 	limited, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	return compose(text, msg, a.m.chat.Detail(limited, msg, a.m.cfg().MediaDir))
+	d := a.m.chat.Detail(limited, msg, a.m.cfg().MediaDir)
+	if msg.ReplyTo != "" {
+		if a.quoted == nil {
+			a.quoted = map[string]bool{}
+		}
+		a.quoted[msg.ReplyTo] = true
+	}
+	return compose(text, msg, d)
 }
 
 // compose puts what is known about a message in bracketed lines above it.
