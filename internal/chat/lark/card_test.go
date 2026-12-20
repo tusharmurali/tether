@@ -131,7 +131,7 @@ func TestCard(t *testing.T) {
 			chat.Item{Kind: chat.Thought, Text: strings.Repeat("x", 999)})
 	}
 	_, got := elements(t, chat.View{Items: long})
-	if len(got) != 2 || !strings.HasPrefix(got[1], "panel 25 steps (open true): 5 earlier\n✓ T5\n") || !strings.HasSuffix(got[1], "✓ T24") {
+	if len(got) != 2 || !strings.HasPrefix(got[1], "panel 15 steps (open true): 5 earlier\n✓ T5\n") || !strings.HasSuffix(got[1], "✓ T14") {
 		t.Errorf("a long run's steps = %q", got)
 	}
 	if n := len(got[0]); n < maxThoughtBytes || n > maxThoughtBytes+100 || !strings.HasSuffix(got[0], "xxx") {
@@ -148,6 +148,7 @@ func TestToolCallsAreSetApartFromWhatWasWritten(t *testing.T) {
 		{Kind: chat.Text, Text: "Looking."}, {Kind: chat.Tool, Tool: "Bash", Done: true}, {Kind: chat.Text, Text: "Done"}}}
 	c := card(v, "Done")
 	for _, want := range []string{
+		`{"content":"1 step","tag":"plain_text","text_color":"grey","text_size":"notation"}`,
 		`{"content":"Looking.","tag":"plain_text","text_size":"notation"}`,
 		`{"content":"✓ Bash","tag":"plain_text","text_color":"grey","text_size":"notation"}`,
 	} {
@@ -162,7 +163,7 @@ func TestToolCallsAreSetApartFromWhatWasWritten(t *testing.T) {
 func TestCardSummaryIsTheAnswer(t *testing.T) {
 	v := chat.View{State: chat.Done, Settings: map[string]string{"steps": "collapsed"}, Items: []chat.Item{
 		{Kind: chat.Tool, Tool: "Bash", Done: true}, {Kind: chat.Text, Text: "Done"}}}
-	const said, want = "Done.\n\n- one\n- two", "Done. - one - two"
+	said, want := "Done.\n\n- one\n- "+strings.Repeat("x", 50), "Done. - one - "+strings.Repeat("x", 36)+"…"
 	var c struct {
 		Config struct {
 			Summary struct{ Content string }

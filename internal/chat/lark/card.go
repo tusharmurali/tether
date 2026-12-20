@@ -21,8 +21,8 @@ import (
 const (
 	maxCard  = 30_000 // bytes of the card as it is sent
 	maxLines = 1_000  // of an answer
-	maxSteps = 20     // tool calls listed
-	maxNote  = 200    // characters of what the agent wrote before one
+	maxSteps = 10     // tool calls listed
+	maxNote  = 80     // characters of a line in the steps
 	// The latest of the reasoning is shown, up to this much.
 	maxThoughtBytes = 4_000
 	maxThoughtLines = 200
@@ -93,7 +93,7 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 			// A call is listed by what the agent says it is for, or by its tool.
 			step := mark + " " + cmp.Or(cut(item.About, maxNote), item.Tool)
 			if v.Settings["inputs"] == "on" {
-				step = mark + " " + item.Tool + " " + cut(item.Text, 80)
+				step = mark + " " + item.Tool + " " + cut(item.Text, maxNote)
 			}
 			steps = append(steps, line(step, "grey"))
 		}
@@ -153,7 +153,7 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 	// Lark says there that a streaming card is being written. The line is one
 	// line, so the answer's line breaks become spaces.
 	if !streams(v) {
-		config["summary"] = map[string]any{"content": cut(strings.Join(strings.Fields(cmp.Or(answer, v.Note)), " "), 100)}
+		config["summary"] = map[string]any{"content": cut(strings.Join(strings.Fields(cmp.Or(answer, v.Note)), " "), 50)}
 	}
 	var b strings.Builder
 	enc := json.NewEncoder(&b)
@@ -185,10 +185,12 @@ func line(text, color string) map[string]any {
 func panel(title string, open bool, elements ...map[string]any) map[string]any {
 	return map[string]any{
 		"tag": "collapsible_panel", "expanded": open, "vertical_spacing": "4px",
-		"border": map[string]any{"color": "grey", "corner_radius": "5px"}, "padding": "4px 8px 8px 8px",
+		"border": map[string]any{"color": "grey", "corner_radius": "5px"}, "padding": "8px 8px 8px 8px",
 		"header": map[string]any{
-			"title":               map[string]any{"tag": "plain_text", "content": title},
-			"icon":                map[string]any{"tag": "standard_icon", "token": "down-small-ccm_outlined", "size": "16px 16px"},
+			"title":               map[string]any{"tag": "plain_text", "content": title, "text_color": "grey", "text_size": "notation"},
+			"vertical_align":      "center",
+			"icon":                map[string]any{"tag": "standard_icon", "token": "down-small-ccm_outlined", "color": "grey", "size": "16px 16px"},
+			"icon_position":       "right",
 			"icon_expanded_angle": -180,
 		},
 		"elements": elements,
