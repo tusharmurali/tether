@@ -149,9 +149,10 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 	config := map[string]any{"streaming_mode": streams(v)}
 	// Left to itself, Lark writes the card's line in the list of chats from the
 	// first words in the card, which are a panel's title when it has a panel.
-	// Lark says there that a streaming card is being written.
+	// Lark says there that a streaming card is being written. The line is one
+	// line, so the answer's line breaks become spaces.
 	if !streams(v) {
-		config["summary"] = map[string]any{"content": cut(cmp.Or(answer, v.Note), 100)}
+		config["summary"] = map[string]any{"content": cut(strings.Join(strings.Fields(cmp.Or(answer, v.Note)), " "), 100)}
 	}
 	var b strings.Builder
 	enc := json.NewEncoder(&b)

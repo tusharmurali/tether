@@ -138,16 +138,18 @@ func TestCard(t *testing.T) {
 	}
 }
 
-// The card's line in the list of chats is the answer, not a panel's title.
+// The card's line in the list of chats is the answer on one line, not a
+// panel's title.
 func TestCardSummaryIsTheAnswer(t *testing.T) {
 	v := chat.View{State: chat.Done, Settings: map[string]string{"steps": "collapsed"}, Items: []chat.Item{
 		{Kind: chat.Tool, Tool: "Bash", Done: true}, {Kind: chat.Text, Text: "Done"}}}
+	const said, want = "Done.\n\n- one\n- two", "Done. - one - two"
 	var c struct {
 		Config struct {
 			Summary struct{ Content string }
 		}
 	}
-	if err := json.Unmarshal([]byte(card(v, "Done")), &c); err != nil || c.Config.Summary.Content != "Done" {
+	if err := json.Unmarshal([]byte(card(v, said)), &c); err != nil || c.Config.Summary.Content != want {
 		t.Errorf("the summary: %q, %v", c.Config.Summary.Content, err)
 	}
 }
