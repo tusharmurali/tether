@@ -89,9 +89,10 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 			case item.Done:
 				mark = "✓"
 			}
-			step := mark + " " + item.Tool
+			// A call is listed by what the agent says it is for, or by its tool.
+			step := mark + " " + cmp.Or(cut(item.About, maxNote), item.Tool)
 			if v.Settings["inputs"] == "on" {
-				step += " " + cut(item.Text, 80)
+				step = mark + " " + item.Tool + " " + cut(item.Text, 80)
 			}
 			steps = append(steps, step)
 		}

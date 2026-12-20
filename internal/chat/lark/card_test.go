@@ -74,7 +74,7 @@ func TestCard(t *testing.T) {
 	items := []chat.Item{
 		{Kind: chat.Thought, Text: "They want a list."},
 		{Kind: chat.Text, Text: "Looking."},
-		{Kind: chat.Tool, Tool: "Bash", Text: `{"command":"ls"}`, Done: true},
+		{Kind: chat.Tool, Tool: "Bash", About: "List the files", Text: `{"command":"ls"}`, Done: true},
 		{Kind: chat.Tool, Tool: "Read", Text: `{"file_path":"` + strings.Repeat("a", 100) + `"}`, Done: true, Failed: true},
 		{Kind: chat.Tool, Tool: "Grep", Text: `{}`},
 		{Kind: chat.Text, Text: "Two files."},
@@ -94,7 +94,7 @@ func TestCard(t *testing.T) {
 			"markdown: Two files.", "button: Stop",
 		}},
 		"under way, narration in the answer": {chat.View{Settings: map[string]string{"narration": "answer"}, Items: items[1:]}, false, []string{
-			"panel 3 steps (open true): ✓ Bash\n✗ Read\n• Grep",
+			"panel 3 steps (open true): ✓ List the files\n✗ Read\n• Grep",
 			"markdown: Looking.\n\nTwo files.",
 		}},
 		"under way, steps off": {chat.View{Settings: map[string]string{"steps": "off"}, Items: items[1:]}, false, []string{"markdown: Two files."}},
@@ -105,7 +105,7 @@ func TestCard(t *testing.T) {
 			"markdown: 1m23s · 1 step · 45200 tokens in, 310 out",
 		}},
 		"finished, steps collapsed": {chat.View{State: chat.Done, Settings: map[string]string{"steps": "collapsed"}, Items: items[1:3]}, false, []string{
-			"panel 1 step (open false): ✓ Bash", "markdown: Looking."}},
+			"panel 1 step (open false): ✓ List the files", "markdown: Looking."}},
 		"finished, footer off":   {chat.View{State: chat.Done, Items: items[1:2], Took: time.Second}, false, []string{"markdown: Looking."}},
 		"finished with no words": {chat.View{State: chat.Done}, false, []string{"markdown: Done."}},
 		"stopped":                {chat.View{State: chat.Stopped, Items: items[1:2]}, false, []string{"markdown: Looking.\n\nStopped."}},

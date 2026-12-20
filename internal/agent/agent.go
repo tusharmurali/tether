@@ -54,6 +54,7 @@ type Event struct {
 	Tool      string
 	ToolID    string
 	ToolInput json.RawMessage
+	ToolAbout string // ToolUse: what the agent says the call is for, when it says
 	SessionID string
 	Commands  []string // Started: the commands the agent takes, named without their slash
 	Err       string

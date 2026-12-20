@@ -116,6 +116,7 @@ type Item struct {
 	// The rest describe a tool call.
 	ID     string // names the call
 	Tool   string // the tool's name
+	About  string // what the agent says the call is for, when it says
 	Done   bool   // the call has returned
 	Failed bool   // and it returned an error
 }
