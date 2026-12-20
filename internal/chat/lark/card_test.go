@@ -161,6 +161,38 @@ func TestToolCallsAreSetApartFromWhatWasWritten(t *testing.T) {
 	}
 }
 
+// Under a tool call's title, past its icon, are what it was passed and what
+// it returned: an error by default, and any result when a chat asks.
+func TestToolCallShowsWhatItReturned(t *testing.T) {
+	items := []chat.Item{
+		{Kind: chat.Tool, Tool: "Bash", Text: `{"command":"ls"}`, Done: true, Output: "a.txt"},
+		{Kind: chat.Tool, Tool: "Read", Done: true, Failed: true, Output: "no ``` file\n"}, {Kind: chat.Text, Text: "Done"}}
+	const icon = `"icon":{"color":"grey","tag":"standard_icon","token":"setting-inter_outlined"}`
+	const failed = `{"margin":"0px 0px 0px 22px","tag":"div","text":{"content":"**Error**\n` + "````text" + `\nno ` + "```" + ` file\n` + "````" + `","tag":"lark_md","text_size":"notation"}}`
+	const result = `{"margin":"0px 0px 0px 22px","tag":"div","text":{"content":"**Result**\n` + "```text" + `\na.txt\n` + "```" + `","tag":"lark_md","text_size":"notation"}}`
+	const input = `{"margin":"0px 0px 0px 22px","tag":"div","text":{"content":"Bash {\"command\":\"ls\"}","tag":"plain_text","text_color":"grey","text_size":"notation"}}`
+	for name, c := range map[string]struct {
+		settings  map[string]string
+		has, lack []string
+	}{
+		"errors": {map[string]string{"outputs": "errors"}, []string{icon, failed}, []string{result, input}},
+		"on":     {map[string]string{"outputs": "on", "inputs": "on"}, []string{failed, result, input}, nil},
+		"off":    {map[string]string{"outputs": "off"}, nil, []string{failed, result}},
+	} {
+		got := card(chat.View{State: chat.Done, Settings: c.settings, Items: items}, "Done")
+		for _, want := range c.has {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s: no %s in the card: %s", name, want, got)
+			}
+		}
+		for _, not := range c.lack {
+			if strings.Contains(got, not) {
+				t.Errorf("%s: %s in the card: %s", name, not, got)
+			}
+		}
+	}
+}
+
 // The card's line in the list of chats is the answer on one line, not a
 // panel's title.
 func TestCardSummaryIsTheAnswer(t *testing.T) {

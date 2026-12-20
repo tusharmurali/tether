@@ -23,6 +23,7 @@ const (
 	maxLines = 1_000  // of an answer
 	maxSteps = 10     // tool calls listed
 	maxNote  = 80     // characters of a line in the steps
+	maxOut   = 500    // characters of what a tool call returned
 	// The latest of the reasoning is shown, up to this much.
 	maxThoughtBytes = 4_000
 	maxThoughtLines = 200
@@ -92,10 +93,26 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 			}
 			// A call is listed by what the agent says it is for, or by its tool.
 			title := markdown.Replace(cmp.Or(cut(item.About, maxNote), item.Tool))
-			steps = append(steps, map[string]any{"tag": "div", "text": map[string]any{
-				"tag": "lark_md", "text_size": "notation", "content": "**" + title + "** · " + state}})
+			steps = append(steps, map[string]any{"tag": "div",
+				"icon": map[string]any{"tag": "standard_icon", "token": "setting-inter_outlined", "color": "grey"},
+				"text": map[string]any{"tag": "lark_md", "text_size": "notation", "content": "**" + title + "** · " + state}})
+			// What a call was passed and what it returned sit under its title.
 			if v.Settings["inputs"] == "on" {
-				steps = append(steps, line(item.Tool+" "+cut(item.Text, maxNote), "grey"))
+				input := line(item.Tool+" "+cut(item.Text, maxNote), "grey")
+				input["margin"] = indent
+				steps = append(steps, input)
+			}
+			if out := strings.TrimSpace(item.Output); out != "" && (v.Settings["outputs"] == "on" || v.Settings["outputs"] == "errors" && item.Failed) {
+				label, fence := "**Result**", "```"
+				if item.Failed {
+					label = "**Error**"
+				}
+				out = cut(out, maxOut)
+				for strings.Contains(out, fence) {
+					fence += "`"
+				}
+				steps = append(steps, map[string]any{"tag": "div", "margin": indent, "text": map[string]any{
+					"tag": "lark_md", "text_size": "notation", "content": label + "\n" + fence + "text\n" + out + "\n" + fence}})
 			}
 		}
 	}
@@ -213,6 +230,9 @@ func latest(text string) string {
 	}
 	return text
 }
+
+// indent puts a line under a tool call's title, past its icon.
+const indent = "0px 0px 0px 22px"
 
 // markdown writes text so that Lark shows it as it is, not as Markdown.
 var markdown = strings.NewReplacer("\\", "\\\\", "`", "\\`", "*", "\\*", "_", "\\_", "{", "\\{", "}", "\\}",

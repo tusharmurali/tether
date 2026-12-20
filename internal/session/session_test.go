@@ -1091,7 +1091,7 @@ func TestSetChangesWhatARunShows(t *testing.T) {
 	if v := say("6", "t", "hello"); len(of(v, chat.Thought)) != 1 || v.Items[0] != (chat.Item{Kind: chat.Thought, Text: "let me look"}) || v.Settings["reasoning"] != "collapsed" {
 		t.Errorf("reasoning: %+v", v)
 	}
-	if v := say("7", "", "/set"); v.Text() != "bots: ignore\nfooter: \ninputs: \nnarration: \nreasoning: off\nrespond: mention\nsteps: off\nstop: \nstreaming:" {
+	if v := say("7", "", "/set"); v.Text() != "bots: ignore\nfooter: \ninputs: \nnarration: \noutputs: \nreasoning: off\nrespond: mention\nsteps: off\nstop: \nstreaming:" {
 		t.Errorf("list: %q", v.Text())
 	}
 	if v := say("8", "", "/set steps loud"); !strings.HasPrefix(v.Text(), "Usage: /set") {

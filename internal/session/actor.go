@@ -306,7 +306,7 @@ func (a *actor) event(ctx context.Context, ev agent.Event) {
 		t := a.begin(ctx)
 		for i := range t.view.Items {
 			if item := &t.view.Items[i]; item.Kind == chat.Tool && item.ID == ev.ToolID {
-				item.Done, item.Failed = true, ev.Err != ""
+				item.Done, item.Failed, item.Output = true, ev.Err != "", bounded(ev.Text)
 				a.show()
 			}
 		}
@@ -501,7 +501,7 @@ func (a *actor) status() string {
 	return fmt.Sprintf("State: %s\nSession: %s", state, id)
 }
 
-// bounded cuts a tool call's input, which can be a whole file, down to what
+// bounded cuts a tool call's input or output, which can be a whole file, down to what
 // a reply could show of it.
 func bounded(input string) string {
 	const max = 2000

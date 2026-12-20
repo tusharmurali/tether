@@ -15,6 +15,8 @@ import (
 //	steps      whether a reply lists the agent's tool calls, and whether the
 //	           list closes when the run ends
 //	inputs     whether each tool call is listed with what the agent passed it
+//	outputs    whether each tool call is listed with what it returned, or
+//	           only those that failed
 //	narration  where what the agent writes before a tool call goes: in the
 //	           answer, or with the steps
 //	reasoning  whether a reply shows the agent's reasoning, and whether it
@@ -28,6 +30,7 @@ var Settings = map[string][]string{
 	"bots":      {"ignore", "mention"},
 	"steps":     {"collapsed", "open", "off"},
 	"inputs":    {"off", "on"},
+	"outputs":   {"errors", "on", "off"},
 	"narration": {"answer", "steps"},
 	"reasoning": {"off", "collapsed", "open"},
 	"footer":    {"off", "on"},
@@ -119,6 +122,7 @@ type Item struct {
 	About  string // what the agent says the call is for, when it says
 	Done   bool   // the call has returned
 	Failed bool   // and it returned an error
+	Output string // what it returned
 }
 
 // Usage is what a run used, as the agent reckons it.

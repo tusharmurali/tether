@@ -276,6 +276,20 @@ type block struct {
 	Input   json.RawMessage `json:"input"`
 	ToolID  string          `json:"tool_use_id"`
 	IsError bool            `json:"is_error"`
+	Content json.RawMessage `json:"content"` // a tool's result: text, or blocks of it
+	Text    string          `json:"text"`
+}
+
+// text reads what a tool returned.
+func text(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	for _, b := range blocks(raw) {
+		s += b.Text
+	}
+	return s
 }
 
 // blocks reads a message's content. Content that is not a list has none.
@@ -340,7 +354,7 @@ func parse(b []byte) []agent.Event {
 			if c.Type != "tool_result" {
 				continue
 			}
-			ev := agent.Event{Kind: agent.ToolResult, ToolID: c.ToolID}
+			ev := agent.Event{Kind: agent.ToolResult, ToolID: c.ToolID, Text: text(c.Content)}
 			if c.IsError {
 				ev.Err = "failed"
 			}
