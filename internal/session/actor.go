@@ -16,11 +16,22 @@ import (
 
 // sent is a request handed to the agent and not yet answered.
 type sent struct {
-	id  string // the ID the agent knows it by
-	req request
-	at  time.Time
+	id   string // the ID the agent knows it by
+	req  request
+	at   time.Time
+	cold bool // a process was started for it
 	// clear takes off the reaction the message was given.
 	clear func()
+}
+
+// timing says where the time before a turn went, for the log: how long the
+// platform took to deliver the message, how long the bridge then held it,
+// and whether a process had to be started for it. A job's run has none.
+func (p sent) timing() []any {
+	if p.req.At.IsZero() {
+		return nil
+	}
+	return []any{"delivery", p.req.At.Sub(p.req.Msg.At), "held", p.at.Sub(p.req.At), "cold", p.cold}
 }
 
 // turn is the reply being built for the agent's current turn.
@@ -187,7 +198,8 @@ func (a *actor) send(ctx context.Context, req request, text string) {
 	if a.sess != nil && len(a.pending) == 0 && (req.Fresh || other) {
 		a.cool()
 	}
-	if a.sess == nil {
+	cold := a.sess == nil
+	if cold {
 		resume, err := a.m.store.Session(a.scope)
 		if err != nil {
 			a.m.log.Error("load session", "scope", a.scope, "err", err)
@@ -220,7 +232,7 @@ func (a *actor) send(ctx context.Context, req request, text string) {
 		a.m.log.Error("send to agent", "scope", a.scope, "err", err)
 	}
 	a.heard = time.Now()
-	a.pending = append(a.pending, sent{m.ID, req, a.heard, a.react(ctx, req)})
+	a.pending = append(a.pending, sent{m.ID, req, a.heard, cold, a.react(ctx, req)})
 	a.m.busy(a, a.pending[0].req)
 	if err := a.m.store.Start(req.ID); err != nil {
 		a.m.log.Error("start request", "id", req.ID, "err", err)
@@ -306,7 +318,11 @@ func (a *actor) event(ctx context.Context, ev agent.Event) {
 			t.view.State, t.view.Note = chat.Failed, "The run failed: "+ev.Err
 		}
 		a.stopping = false
-		a.m.log.Info("turn", "scope", a.scope, "first", t.first.Sub(t.asked), "total", time.Since(t.asked))
+		timing := []any{"scope", a.scope, "first", t.first.Sub(t.asked), "total", time.Since(t.asked)}
+		if len(a.pending) > 0 {
+			timing = append(timing, a.pending[0].timing()...)
+		}
+		a.m.log.Info("turn", timing...)
 		a.end()
 		a.answered(ctx, ev.Answered)
 	}

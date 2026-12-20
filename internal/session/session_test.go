@@ -1367,3 +1367,16 @@ func TestOldAttachmentsAreRemoved(t *testing.T) {
 		t.Errorf("left after pruning: %v", left)
 	}
 }
+
+// A turn's log line says where the time before it went. A job's run was
+// not received from the chat, so it has nothing to say.
+func TestTiming(t *testing.T) {
+	at := time.Unix(100, 0)
+	p := sent{req: request{Msg: chat.Message{At: at}, At: at.Add(200 * time.Millisecond)}, at: at.Add(500 * time.Millisecond), cold: true}
+	if got, want := p.timing(), []any{"delivery", 200 * time.Millisecond, "held", 300 * time.Millisecond, "cold", true}; !slices.Equal(got, want) {
+		t.Errorf("timing = %v, want %v", got, want)
+	}
+	if got := (sent{}).timing(); got != nil {
+		t.Errorf("a job's timing = %v", got)
+	}
+}

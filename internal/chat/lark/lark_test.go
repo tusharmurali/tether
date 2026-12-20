@@ -20,7 +20,7 @@ func received(chatType, msgType, content string, mentions ...*larkim.MentionEven
 	return &larkim.P2MessageReceiveV1{Event: &larkim.P2MessageReceiveV1Data{
 		Sender: &larkim.EventSender{SenderType: p("user"), SenderId: &larkim.UserId{OpenId: p("ou_sender")}},
 		Message: &larkim.EventMessage{MessageId: p("om_1"), ChatId: p("oc_1"), ChatType: p(chatType),
-			MessageType: p(msgType), Content: p(content), Mentions: mentions},
+			MessageType: p(msgType), Content: p(content), Mentions: mentions, CreateTime: p("1800000000000")},
 	}}
 }
 
@@ -33,7 +33,7 @@ func TestMessage(t *testing.T) {
 
 	m, ok := c.message(received("group", "text", `{"text":"@_user_1 ask @_user_2 about it"}`,
 		mention("@_user_1", "ou_bot", "Bot"), mention("@_user_2", "ou_other", "Sam")))
-	want := chat.Message{ID: "om_1", ChatID: "oc_1", SenderID: "ou_sender", Mentioned: true, Text: "ask @Sam about it"}
+	want := chat.Message{ID: "om_1", ChatID: "oc_1", SenderID: "ou_sender", At: time.UnixMilli(1800000000000), Mentioned: true, Text: "ask @Sam about it"}
 	if !ok || !reflect.DeepEqual(m, want) {
 		t.Errorf("group text = %+v, %v\nwant %+v", m, ok, want)
 	}

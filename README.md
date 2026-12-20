@@ -51,6 +51,8 @@ A run that a job starts posts once, when it ends, so a chat is not pinged for wo
 
 To run it as a service on Linux, copy the `tether` binary to `/usr/local/bin/` and `systemd/tether@.service` to `/etc/systemd/system/`, and enable it for the user that owns the config: `systemctl enable --now tether@bot`. `systemctl reload` rereads the config file without stopping any run. A stop waits for running turns to finish, for as long as `run.drain`. The unit gives it 330 seconds (`TimeoutStopSec`), which fits the default drain of 5 minutes: raise both together. To cap memory, set `MemoryMax` on the unit: an agent that outgrows it is killed alone.
 
+The log has a `turn` line for each turn, which says where the time went: `delivery` is how long Lark took to bring the message, `held` how long the bridge kept it before the agent had it, `cold` whether a process was started for it, `first` how long the agent took to its first output, and `total` the whole turn. A `reply posted` line says how long Lark took to show the reply's first card.
+
 ## In a chat
 
 | Command | What it does |

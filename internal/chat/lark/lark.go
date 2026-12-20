@@ -14,7 +14,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	sdk "github.com/larksuite/oapi-sdk-go/v3"
 	larkcore "github.com/larksuite/oapi-sdk-go/v3/core"
@@ -228,6 +230,9 @@ func (c *Chat) message(ev *larkim.P2MessageReceiveV1) (chat.Message, bool) {
 	}
 	if id := ev.Event.Sender.SenderId; id != nil {
 		m.SenderID = str(id.OpenId)
+	}
+	if ms, err := strconv.ParseInt(str(in.CreateTime), 10, 64); err == nil {
+		m.At = time.UnixMilli(ms)
 	}
 	body, ok := read(str(in.MessageType), str(in.Content))
 	text := body.text

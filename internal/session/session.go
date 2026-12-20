@@ -162,6 +162,7 @@ type request struct {
 	ID    string       // names it in the inbox
 	Scope string       // the conversation that does it
 	Msg   chat.Message // the chat message it answers; replies go under it
+	At    time.Time    // when the bridge received that message
 	Text  string       // what the agent is told
 	Fresh bool         // it starts a new agent session
 	// Unasked marks a job's prompt: nobody typed it, so it is never read as
@@ -180,7 +181,7 @@ func (m *Manager) handle(ctx context.Context, msg chat.Message) string {
 		return ""
 	}
 	if m.wanted(msg) {
-		m.submit(ctx, request{ID: msg.ID, Scope: msg.Scope(), Msg: msg, Text: msg.Text})
+		m.submit(ctx, request{ID: msg.ID, Scope: msg.Scope(), Msg: msg, At: time.Now(), Text: msg.Text})
 	}
 	return ""
 }
@@ -337,6 +338,7 @@ func (m *Manager) post(ctx context.Context, to chat.Message, views <-chan chat.V
 		var err error
 		if reply == nil {
 			reply, err = m.chat.Reply(ctx, to, v)
+			m.log.Info("reply posted", "to", to.ID, "took", time.Since(posted))
 		} else {
 			err = reply.Update(ctx, v)
 		}

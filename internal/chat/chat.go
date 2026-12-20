@@ -35,8 +35,9 @@ type Message struct {
 	ChatID    string
 	ThreadID  string // empty outside a thread
 	SenderID  string
-	Direct    bool // a one-to-one chat with the bot
-	Mentioned bool // the bot was mentioned
+	At        time.Time // when it was sent, by the platform's clock
+	Direct    bool      // a one-to-one chat with the bot
+	Mentioned bool      // the bot was mentioned
 	FromBot   bool
 	Text      string
 	ReplyTo   string // the ID of the message it replies to, if any
