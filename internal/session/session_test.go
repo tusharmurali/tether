@@ -335,7 +335,11 @@ func TestAnswerAndWarmSession(t *testing.T) {
 		t.Errorf("reply 1 = %+v to %s", v, to)
 	}
 	want := chat.Item{Kind: chat.Tool, ID: "t1", Tool: "Bash", Text: `{"command":"ls"}`, Done: true, Failed: true}
-	if tools := of(v, chat.Tool); len(tools) != 1 || tools[0] != want {
+	tools := of(v, chat.Tool)
+	if len(tools) == 1 && !tools[0].At.IsZero() { // when it was called is the clock's to say
+		tools[0].At, tools[0].Took = time.Time{}, 0
+	}
+	if len(tools) != 1 || tools[0] != want {
 		t.Errorf("tool calls = %+v", tools)
 	}
 	if v.Usage != (chat.Usage{InputTokens: 10, OutputTokens: 2}) || v.Took <= 0 {

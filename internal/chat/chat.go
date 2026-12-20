@@ -117,12 +117,14 @@ type Item struct {
 	Kind Kind
 	Text string // the writing, or a tool call's input
 	// The rest describe a tool call.
-	ID     string // names the call
-	Tool   string // the tool's name
-	About  string // what the agent says the call is for, when it says
-	Done   bool   // the call has returned
-	Failed bool   // and it returned an error
-	Output string // what it returned
+	ID     string        // names the call
+	Tool   string        // the tool's name
+	About  string        // what the agent says the call is for, when it says
+	Done   bool          // the call has returned
+	Failed bool          // and it returned an error
+	Output string        // what it returned
+	At     time.Time     // when the call was made
+	Took   time.Duration // how long it ran
 }
 
 // Usage is what a run used, as the agent reckons it.

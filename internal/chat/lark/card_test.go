@@ -83,6 +83,9 @@ func TestCard(t *testing.T) {
 		{Kind: chat.Tool, Tool: "Grep", Text: `{}`},
 		{Kind: chat.Text, Text: "Two files."},
 	}
+	// A call that returned says how long it ran, and the calls together how long they took.
+	timed := []chat.Item{items[2], {Kind: chat.Tool, Tool: "Read", At: time.Unix(60, 0), Took: 5 * time.Second, Done: true}, {Kind: chat.Text, Text: "Looking."}}
+	timed[0].At, timed[0].Took = time.Unix(0, 0), 340*time.Millisecond
 	on := map[string]string{"steps": "open", "inputs": "on", "reasoning": "collapsed", "footer": "on", "streaming": "on"}
 	for name, c := range map[string]struct {
 		view      chat.View
@@ -93,7 +96,7 @@ func TestCard(t *testing.T) {
 		"nothing yet, not streaming": {chat.View{Stop: "chat"}, false, []string{"button: Stop"}},
 		"nothing yet, stop off":      {chat.View{Stop: "chat", Settings: map[string]string{"stop": "off"}}, false, nil},
 		"under way": {chat.View{Stop: "chat", Settings: on, Items: items}, true, []string{
-			"panel Reasoning (open false): They want a list.",
+			"panel 💭 Thought (open false): They want a list.",
 			"panel 🛠️ Tool use · 3 steps (open true): Looking.\n**List the files** · <font color='green'>Succeeded</font>\nBash {\"command\":\"ls\"}\n**Read** · <font color='red'>Failed</font>\nRead {\"file_path\":\"" + strings.Repeat("a", 66) + "…\n**Grep** · <font color='turquoise'>Running</font>\nGrep {}",
 			"markdown: Two files.", "button: Stop",
 		}},
@@ -102,14 +105,14 @@ func TestCard(t *testing.T) {
 			"markdown: Looking.\n\nTwo files.",
 		}},
 		"under way, steps off": {chat.View{Settings: map[string]string{"steps": "off"}, Items: items[1:]}, false, []string{"markdown: Two files."}},
-		"finished": {chat.View{State: chat.Done, Stop: "chat", Settings: on, Items: items[1:3], Took: 83400 * time.Millisecond,
+		"finished": {chat.View{State: chat.Done, Stop: "chat", Settings: on, Items: timed, Took: 83400 * time.Millisecond,
 			Usage: chat.Usage{InputTokens: 45200, OutputTokens: 310}}, false, []string{
-			"panel 🛠️ Tool use · 1 step · (1m23s) (open true): **List the files** · <font color='green'>Succeeded</font>\nBash {\"command\":\"ls\"}",
+			"panel 🛠️ Tool use for 1m 5s · Show 2 steps (open true): **List the files (340 ms)** · <font color='green'>Succeeded</font>\nBash {\"command\":\"ls\"}\n**Read (5.0 s)** · <font color='green'>Succeeded</font>\nRead ",
 			"markdown: Looking.",
-			"markdown: 1m23s · 1 step · 45200 tokens in, 310 out",
+			"markdown: 1m23s · 2 steps · 45200 tokens in, 310 out",
 		}},
 		"finished, steps collapsed": {chat.View{State: chat.Done, Settings: map[string]string{"steps": "collapsed"}, Items: items[1:3]}, false, []string{
-			"panel 🛠️ Tool use · 1 step (open false): **List the files** · <font color='green'>Succeeded</font>", "markdown: Looking."}},
+			"panel 🛠️ Tool use · Show 1 step (open false): **List the files** · <font color='green'>Succeeded</font>", "markdown: Looking."}},
 		"finished, footer off":   {chat.View{State: chat.Done, Items: items[1:2], Took: time.Second}, false, []string{"markdown: Looking."}},
 		"finished with no words": {chat.View{State: chat.Done}, false, []string{"markdown: Done."}},
 		"stopped":                {chat.View{State: chat.Stopped, Items: items[1:2]}, false, []string{"markdown: Looking.\n\nStopped."}},
@@ -145,13 +148,14 @@ func TestCard(t *testing.T) {
 // In the steps a tool call is bold with how it went, and what the agent
 // wrote is not.
 func TestToolCallsAreSetApartFromWhatWasWritten(t *testing.T) {
-	v := chat.View{State: chat.Done, Settings: map[string]string{"steps": "collapsed", "narration": "steps"}, Items: []chat.Item{
-		{Kind: chat.Text, Text: "Looking."}, {Kind: chat.Tool, Tool: "Bash", Done: true},
+	v := chat.View{State: chat.Done, Settings: map[string]string{"steps": "collapsed", "narration": "steps", "reasoning": "collapsed"}, Items: []chat.Item{
+		{Kind: chat.Thought, Text: "Hm."}, {Kind: chat.Text, Text: "Looking."}, {Kind: chat.Tool, Tool: "Bash", Done: true},
 		{Kind: chat.Tool, Tool: "Glob", About: "Find *_test.go", Done: true}, {Kind: chat.Text, Text: "Done"}}}
 	c := card(v, "Done")
 	for _, want := range []string{
 		`"content":"**Find \\*\\_test.go** · `,
-		`{"content":"🛠️ Tool use · 2 steps","tag":"plain_text","text_color":"grey","text_size":"notation"}`,
+		`{"content":"🛠️ Tool use · Show 2 steps","i18n_content":{"en_us":"🛠️ Tool use · Show 2 steps","zh_cn":"🛠️ 工具执行 · 查看 2 个步骤"},"tag":"plain_text","text_color":"grey","text_size":"notation"}`,
+		`"content":"💭 Thought","i18n_content":{"en_us":"💭 Thought","zh_cn":"💭 思考"},"tag":"markdown"`,
 		`{"content":"Looking.","tag":"plain_text","text_size":"notation"}`,
 		`{"content":"**Bash** · <font color='green'>Succeeded</font>","tag":"lark_md","text_size":"notation"}`,
 	} {
@@ -198,7 +202,7 @@ func TestToolCallShowsWhatItReturned(t *testing.T) {
 func TestCardSummaryIsTheAnswer(t *testing.T) {
 	v := chat.View{State: chat.Done, Settings: map[string]string{"steps": "collapsed"}, Items: []chat.Item{
 		{Kind: chat.Tool, Tool: "Bash", Done: true}, {Kind: chat.Text, Text: "Done"}}}
-	said, want := "Done.\n\n- one\n- "+strings.Repeat("x", 50), "Done. - one - "+strings.Repeat("x", 36)+"…"
+	said, want := "**Done.**\n\n- `one`\n- "+strings.Repeat("x", 120), "Done. - one - "+strings.Repeat("x", 106)+"…"
 	var c struct {
 		Config struct {
 			Summary struct{ Content string }
@@ -330,7 +334,7 @@ func TestReplyStreamsTheAnswer(t *testing.T) {
 	body := expect("the finished reply", "PATCH /cardkit/v1/cards/card/settings", whole)
 	card, _ := body["card"].(map[string]any)
 	data, _ := card["data"].(string)
-	if streaming, got := parts(t, data); streaming || !reflect.DeepEqual(got, []string{"panel 🛠️ Tool use · 1 step (open true): One\n**Bash** · <font color='turquoise'>Running</font>", "markdown: Two, three, four."}) {
+	if streaming, got := parts(t, data); streaming || !reflect.DeepEqual(got, []string{"panel 🛠️ Tool use · Show 1 step (open true): One\n**Bash** · <font color='turquoise'>Running</font>", "markdown: Two, three, four."}) {
 		t.Errorf("the finished card: streaming %v, %q", streaming, got)
 	}
 
@@ -376,7 +380,7 @@ func TestLongAnswerEndsOnItsLastCard(t *testing.T) {
 	if len(cards) != 3 {
 		t.Fatalf("%d cards", len(cards))
 	}
-	if first := cards[0]; len(first) != 2 || !strings.HasPrefix(first[0], "panel 🛠️ Tool use · 1 step") || strings.Contains(first[1], "Stopped.") {
+	if first := cards[0]; len(first) != 2 || !strings.HasPrefix(first[0], "panel 🛠️ Tool use · Show 1 step") || strings.Contains(first[1], "Stopped.") {
 		t.Errorf("the first card: %.80q", first)
 	}
 	if len(cards[1]) != 1 {

@@ -300,13 +300,13 @@ func (a *actor) event(ctx context.Context, ev agent.Event) {
 	case agent.ToolUse:
 		t := a.begin(ctx)
 		t.stepped = true
-		t.view.Items = append(t.view.Items, chat.Item{Kind: chat.Tool, ID: ev.ToolID, Tool: ev.Tool, About: ev.ToolAbout, Text: bounded(string(ev.ToolInput))})
+		t.view.Items = append(t.view.Items, chat.Item{Kind: chat.Tool, ID: ev.ToolID, Tool: ev.Tool, About: ev.ToolAbout, Text: bounded(string(ev.ToolInput)), At: time.Now()})
 		a.show()
 	case agent.ToolResult:
 		t := a.begin(ctx)
 		for i := range t.view.Items {
 			if item := &t.view.Items[i]; item.Kind == chat.Tool && item.ID == ev.ToolID {
-				item.Done, item.Failed, item.Output = true, ev.Err != "", bounded(ev.Text)
+				item.Done, item.Failed, item.Output, item.Took = true, ev.Err != "", bounded(ev.Text), time.Since(item.At)
 				a.show()
 			}
 		}
