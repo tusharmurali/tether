@@ -187,13 +187,8 @@ func (s *session) Send(m agent.Message) error {
 	if m.Priority != "" {
 		line["priority"] = string(m.Priority)
 	}
-	switch {
-	case m.Scheduled:
+	if m.Scheduled {
 		line["origin"] = map[string]any{"kind": "task-notification", "subkind": "scheduled-trigger", "fireReason": "scheduled"}
-	case m.Priority == agent.Now:
-		// With a human origin, work that can continue in the background is
-		// moved there rather than cancelled.
-		line["origin"] = map[string]any{"kind": "human"}
 	}
 	return s.send(line)
 }
@@ -247,9 +242,8 @@ type line struct {
 	Event struct {
 		Type  string `json:"type"`
 		Delta struct {
-			Type     string `json:"type"`
-			Text     string `json:"text"`
-			Thinking string `json:"thinking"`
+			Type string `json:"type"`
+			Text string `json:"text"`
 		} `json:"delta"`
 	} `json:"event"`
 	Message struct {
@@ -267,20 +261,6 @@ type block struct {
 	Input   json.RawMessage `json:"input"`
 	ToolID  string          `json:"tool_use_id"`
 	IsError bool            `json:"is_error"`
-	Content json.RawMessage `json:"content"` // a tool's result: text, or blocks of it
-	Text    string          `json:"text"`
-}
-
-// text reads what a tool returned.
-func text(raw json.RawMessage) string {
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		return s
-	}
-	for _, b := range blocks(raw) {
-		s += b.Text
-	}
-	return s
 }
 
 // blocks reads a message's content. Content that is not a list has none.
@@ -299,23 +279,14 @@ func parse(b []byte) []agent.Event {
 	}
 	switch l.Type {
 	case "system":
-		switch l.Subtype {
-		case "init":
+		if l.Subtype == "init" {
 			return []agent.Event{{Kind: agent.Started, SessionID: l.SessionID, Commands: l.Commands}}
-		case "compact_boundary":
-			return []agent.Event{{Kind: agent.Compacted}}
 		}
 	case "stream_event":
-		// Text and reasoning come from the deltas of the main conversation; a
-		// subagent's own output is not the answer.
-		if l.Parent != "" || l.Event.Type != "content_block_delta" {
-			break
-		}
-		switch l.Event.Delta.Type {
-		case "text_delta":
+		// Text comes from the deltas of the main conversation; a subagent's
+		// own output is not the answer.
+		if l.Parent == "" && l.Event.Type == "content_block_delta" && l.Event.Delta.Type == "text_delta" {
 			return []agent.Event{{Kind: agent.Text, Text: l.Event.Delta.Text}}
-		case "thinking_delta":
-			return []agent.Event{{Kind: agent.Thinking, Text: l.Event.Delta.Thinking}}
 		}
 	case "assistant":
 		// Text was already delivered by deltas, so only tool calls are read
@@ -340,7 +311,7 @@ func parse(b []byte) []agent.Event {
 			if c.Type != "tool_result" {
 				continue
 			}
-			ev := agent.Event{Kind: agent.ToolResult, ToolID: c.ToolID, Text: text(c.Content)}
+			ev := agent.Event{Kind: agent.ToolResult, ToolID: c.ToolID}
 			if c.IsError {
 				ev.Err = "failed"
 			}

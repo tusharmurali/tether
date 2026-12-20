@@ -32,10 +32,8 @@ type Kind int
 const (
 	Started    Kind = iota // the session is up; SessionID and Commands are set
 	Text                   // Text holds a piece of the answer
-	Thinking               // Text holds a piece of reasoning
 	ToolUse                // the agent called Tool with ToolInput; ToolID names the call
-	ToolResult             // the call named by ToolID returned Text; Err is set if it failed
-	Compacted              // the session's history was compacted
+	ToolResult             // the call named by ToolID returned; Err is set if it failed
 	TurnEnd                // a turn finished; Text is the final answer, Err is set on failure
 	Exited                 // the process ended in an error; Err says which
 )

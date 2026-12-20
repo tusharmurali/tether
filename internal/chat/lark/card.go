@@ -23,10 +23,6 @@ const (
 	maxLines = 1_000  // of an answer
 	maxSteps = 10     // tool calls listed
 	maxNote  = 80     // characters of a line in the steps
-	maxOut   = 500    // characters of what a tool call returned
-	// The latest of the reasoning is shown, up to this much.
-	maxThoughtBytes = 4_000
-	maxThoughtLines = 200
 )
 
 // streams reports whether Lark is to type v's answer out as it is written.
@@ -70,52 +66,20 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 	}
 	// The latest tool calls are listed.
 	earlier, called := max(tools-maxSteps, 0), 0
-	var began, ended time.Time // the first call, and the last to return
-	var thoughts []string
 	var steps []map[string]any
 	for _, item := range v.Items {
-		switch item.Kind {
-		case chat.Thought:
-			thoughts = append(thoughts, item.Text)
-		case chat.Tool:
+		if item.Kind == chat.Tool {
 			if called++; called <= earlier {
 				continue
 			}
-			state := "<font color='turquoise'>Running</font>"
-			switch {
-			case item.Failed:
-				state = "<font color='red'>Failed</font>"
-			case item.Done:
-				state = "<font color='green'>Succeeded</font>"
+			name := item.Tool
+			if item.Failed {
+				name += " · failed"
 			}
-			title := markdown.Replace(item.Tool)
-			if began.IsZero() {
-				began = item.At
-			}
-			if item.Done && !item.At.IsZero() {
-				ended = item.At.Add(item.Took)
-				title += " (" + short(item.Took) + ")"
-			}
-			steps = append(steps, map[string]any{"tag": "div",
-				"icon": map[string]any{"tag": "standard_icon", "token": "setting-inter_outlined", "color": "grey"},
-				"text": map[string]any{"tag": "lark_md", "text_size": "notation", "content": "**" + title + "** · " + state}})
-			// What a call was passed and what it returned sit under its title.
+			steps = append(steps, line(name))
+			// What a call was passed follows it.
 			if v.Settings["inputs"] == "on" {
-				input := line(item.Tool+" "+cut(item.Text, maxNote), "grey")
-				input["margin"] = indent
-				steps = append(steps, input)
-			}
-			if out := strings.TrimSpace(item.Output); out != "" && (v.Settings["outputs"] == "on" || v.Settings["outputs"] == "errors" && item.Failed) {
-				label, fence := "**Result**", "```"
-				if item.Failed {
-					label = "**Error**"
-				}
-				out = cut(out, maxOut)
-				for strings.Contains(out, fence) {
-					fence += "`"
-				}
-				steps = append(steps, map[string]any{"tag": "div", "margin": indent, "text": map[string]any{
-					"tag": "lark_md", "text_size": "notation", "content": label + "\n" + fence + "text\n" + out + "\n" + fence}})
+				steps = append(steps, line(cut(item.Text, maxNote)))
 			}
 		}
 	}
@@ -123,23 +87,10 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 	count := plural(tools, "step")
 	if head && tools > 0 && v.Settings["steps"] != "off" {
 		if earlier > 0 {
-			steps = append([]map[string]any{line(fmt.Sprint(earlier, " earlier"), "grey")}, steps...)
-		}
-		// While the run is under way the title counts the steps. After it,
-		// the title says how long the tool calls took.
-		title := "🛠️ Tool use · " + count
-		if v.State != chat.Running {
-			title = "🛠️ Tool use · Show " + count
-			if took := ended.Sub(began); took > 0 {
-				title = "🛠️ Tool use for " + short(took) + " · Show " + count
-			}
+			steps = append([]map[string]any{line(fmt.Sprint(earlier, " earlier"))}, steps...)
 		}
 		// Collapsed steps close when the run ends.
-		elements = append(elements, panel(title, v.Settings["steps"] == "open" || v.State == chat.Running, steps...))
-	}
-	if head && len(thoughts) > 0 {
-		elements = append(elements, panel("💭 Thought", v.Settings["reasoning"] == "open", map[string]any{
-			"tag": "markdown", "text_size": "notation", "content": latest(strings.Join(thoughts, "\n\n"))}))
+		elements = append(elements, panel(count, v.Settings["steps"] == "open" || v.State == chat.Running, steps...))
 	}
 	if plain && answer != "" {
 		elements = append(elements, map[string]any{"tag": "div", "text": map[string]any{"tag": "plain_text", "content": answer}})
@@ -154,14 +105,14 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 		elements = append(elements, map[string]any{"tag": "div", "text": map[string]any{"tag": "plain_text", "content": note}})
 	}
 	if tail && v.State != chat.Running && v.Settings["footer"] == "on" {
-		footer := []string{short(v.Took)}
+		footer := []string{v.Took.Round(time.Second).String()}
 		if tools > 0 {
 			footer = append(footer, count)
 		}
 		if v.Usage.InputTokens > 0 {
 			footer = append(footer, fmt.Sprintf("%d tokens in, %d out", v.Usage.InputTokens, v.Usage.OutputTokens))
 		}
-		elements = append(elements, map[string]any{"tag": "markdown", "text_size": "notation", "content": strings.Join(footer, " · ")})
+		elements = append(elements, map[string]any{"tag": "markdown", "content": strings.Join(footer, " · ")})
 	}
 	if tail && v.State == chat.Running && v.Stop != "" && v.Settings["stop"] != "off" {
 		elements = append(elements, button("Stop", "default", map[string]any{"stop": v.Stop}))
@@ -194,56 +145,29 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 // button returns a card element whose press is sent to the bridge with value.
 func button(label, kind string, value map[string]any) map[string]any {
 	return map[string]any{
-		"tag": "button", "type": kind, "size": "small", "text": map[string]any{"tag": "plain_text", "content": label},
+		"tag": "button", "type": kind, "text": map[string]any{"tag": "plain_text", "content": label},
 		"behaviors": []map[string]any{{"type": "callback", "value": value}},
 	}
 }
 
-// line returns a small line of text that is not Markdown, in color if one is
-// named.
-func line(text, color string) map[string]any {
-	t := map[string]any{"tag": "plain_text", "text_size": "notation", "content": text}
-	if color != "" {
-		t["text_color"] = color
-	}
-	return map[string]any{"tag": "div", "text": t}
+// line returns a line of text that is not Markdown.
+func line(text string) map[string]any {
+	return map[string]any{"tag": "div", "text": map[string]any{"tag": "plain_text", "content": text}}
 }
 
-// panel returns a card element that opens and closes over others, with a
-// border that sets it apart from the answer.
+// panel returns a card element that opens and closes over others.
 func panel(title string, open bool, elements ...map[string]any) map[string]any {
 	return map[string]any{
-		"tag": "collapsible_panel", "expanded": open, "vertical_spacing": "4px",
-		"border": map[string]any{"color": "grey", "corner_radius": "5px"}, "padding": "8px 8px 8px 8px",
+		"tag": "collapsible_panel", "expanded": open,
 		"header": map[string]any{
-			"title":               map[string]any{"tag": "plain_text", "content": title, "text_color": "grey", "text_size": "notation"},
-			"vertical_align":      "center",
-			"icon":                map[string]any{"tag": "standard_icon", "token": "down-small-ccm_outlined", "color": "grey", "size": "16px 16px"},
+			"title":               map[string]any{"tag": "plain_text", "content": title},
+			"icon":                map[string]any{"tag": "standard_icon", "token": "down-small-ccm_outlined"},
 			"icon_position":       "right",
 			"icon_expanded_angle": -180,
 		},
 		"elements": elements,
 	}
 }
-
-// latest returns the end of the reasoning, as much as a card has room for.
-func latest(text string) string {
-	lines := strings.Split(text, "\n")
-	if len(lines) > maxThoughtLines {
-		text = "…\n" + strings.Join(lines[len(lines)-maxThoughtLines:], "\n")
-	}
-	if len(text) > maxThoughtBytes {
-		text = "…" + strings.ToValidUTF8(text[len(text)-maxThoughtBytes:], "")
-	}
-	return text
-}
-
-// indent puts a line under a tool call's title, past its icon.
-const indent = "0px 0px 0px 22px"
-
-// markdown writes text so that Lark shows it as it is, not as Markdown.
-var markdown = strings.NewReplacer("\\", "\\\\", "`", "\\`", "*", "\\*", "_", "\\_", "{", "\\{", "}", "\\}",
-	"[", "\\[", "]", "\\]", "<", "\\<", ">", "\\>")
 
 // cut shortens s to n characters.
 func cut(s string, n int) string {
@@ -258,14 +182,6 @@ func plural(n int, noun string) string {
 		return "1 " + noun
 	}
 	return fmt.Sprint(n, " ", noun, "s")
-}
-
-// short writes how long a run or a tool call took.
-func short(d time.Duration) string {
-	if d < time.Second {
-		return d.Round(time.Millisecond).String()
-	}
-	return d.Round(time.Second).String()
 }
 
 // What Lark answers when an answer is written to a card that is no longer

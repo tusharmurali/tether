@@ -248,8 +248,6 @@ func (s *fakeSession) Send(m agent.Message) error {
 		s.events <- agent.Event{Kind: agent.Text, Text: "Found it."}
 		s.events <- agent.Event{Kind: agent.TurnEnd, Text: "Found it.", Answered: []string{m.ID}}
 	default:
-		s.events <- agent.Event{Kind: agent.Thinking, Text: "let me "}
-		s.events <- agent.Event{Kind: agent.Thinking, Text: "look"}
 		s.events <- agent.Event{Kind: agent.ToolUse, ToolID: "t1", Tool: "Bash", ToolInput: []byte(`{"command":"ls"}`)}
 		s.events <- agent.Event{Kind: agent.ToolResult, ToolID: "t1", Err: "failed"}
 		s.events <- agent.Event{Kind: agent.Text, Text: "h"}
@@ -338,11 +336,8 @@ func TestAnswerAndWarmSession(t *testing.T) {
 	if v.Text() != "hi" || v.State != chat.Done || to != "m1" {
 		t.Errorf("reply 1 = %+v to %s", v, to)
 	}
-	want := chat.Item{Kind: chat.Tool, ID: "t1", Tool: "Bash", Text: `{"command":"ls"}`, Done: true, Failed: true}
+	want := chat.Item{Kind: chat.Tool, ID: "t1", Tool: "Bash", Text: `{"command":"ls"}`, Failed: true}
 	tools := of(v, chat.Tool)
-	if len(tools) == 1 && !tools[0].At.IsZero() { // when it was called is the clock's to say
-		tools[0].At, tools[0].Took = time.Time{}, 0
-	}
 	if len(tools) != 1 || tools[0] != want {
 		t.Errorf("tool calls = %+v", tools)
 	}
@@ -453,18 +448,13 @@ func TestUnpromptedTurnEndsWithItsProcess(t *testing.T) {
 	}
 }
 
-// A process that ends in an error is reported with how it ended, and a
-// compaction replaces what the reply showed.
-func TestKilledAndCompacted(t *testing.T) {
+// A process that ends in an error is reported with how it ended.
+func TestKilled(t *testing.T) {
 	f := start(t, filepath.Join(t.TempDir(), "db"))
 	defer f.stop()
 
 	f.chat.in <- direct("m1", "long")
 	f.chat.await(t, 1, func(v chat.View) bool { return v.Text() == "working" })
-	f.agent.session(0).events <- agent.Event{Kind: agent.Compacted}
-	f.chat.await(t, 1, func(v chat.View) bool { return v.Text() == "Compacted the conversation." })
-	f.agent.session(0).events <- agent.Event{Kind: agent.Text, Text: "more"}
-	f.chat.await(t, 1, func(v chat.View) bool { return v.Text() == "Compacted the conversation.\n\nmore" })
 	f.agent.session(0).events <- agent.Event{Kind: agent.Exited, Err: "signal: killed"}
 	f.agent.session(0).Close()
 	if v, _ := f.chat.reply(t, 1); v.State != chat.Failed || v.Note != "The agent stopped unexpectedly: signal: killed. Send your message again." {
@@ -936,7 +926,7 @@ func TestAProcessAnswersOneSenderWithPrivatePaths(t *testing.T) {
 
 func TestSetChangesWhatARunShows(t *testing.T) {
 	db := filepath.Join(t.TempDir(), "db")
-	general := map[string]string{"steps": "open", "reasoning": "off", "respond": "mention", "bots": "ignore"}
+	general := map[string]string{"steps": "open", "respond": "mention", "bots": "ignore"}
 	f := startWith(t, db, Config{Settings: general})
 	say := func(id, thread, text string) chat.View {
 		f.chat.in <- chat.Message{ID: id, ChatID: "chat", ThreadID: thread, Direct: true, Text: text}
@@ -945,7 +935,7 @@ func TestSetChangesWhatARunShows(t *testing.T) {
 		return v
 	}
 
-	if v := say("1", "", "hello"); len(of(v, chat.Tool)) != 1 || len(of(v, chat.Thought)) != 0 || v.Text() != "hi" || v.Settings["steps"] != "open" {
+	if v := say("1", "", "hello"); len(of(v, chat.Tool)) != 1 || v.Text() != "hi" || v.Settings["steps"] != "open" {
 		t.Errorf("steps: %+v", v)
 	}
 	if v := say("2", "", "/set steps off"); v.Text() != "steps is now off in this chat." {
@@ -958,13 +948,13 @@ func TestSetChangesWhatARunShows(t *testing.T) {
 	if v := say("4", "t", "hello"); v.Settings["steps"] != "off" {
 		t.Errorf("a thread of a chat without steps: %+v", v)
 	}
-	if v := say("5", "t", "/set reasoning collapsed"); v.Text() != "reasoning is now collapsed in this thread." {
+	if v := say("5", "t", "/set inputs on"); v.Text() != "inputs is now on in this thread." {
 		t.Errorf("set in a thread: %q", v.Text())
 	}
-	if v := say("6", "t", "hello"); len(of(v, chat.Thought)) != 1 || v.Items[0] != (chat.Item{Kind: chat.Thought, Text: "let me look"}) || v.Settings["reasoning"] != "collapsed" {
-		t.Errorf("reasoning: %+v", v)
+	if v := say("6", "t", "hello"); v.Settings["inputs"] != "on" || v.Settings["steps"] != "off" {
+		t.Errorf("a thread's own value: %+v", v)
 	}
-	if v := say("7", "", "/set"); v.Text() != "bots: ignore\nfooter: \ninputs: \noutputs: \nreasoning: off\nrespond: mention\nsteps: off\nstop: \nstreaming:" {
+	if v := say("7", "", "/set"); v.Text() != "bots: ignore\nfooter: \ninputs: \nrespond: mention\nsteps: off\nstop: \nstreaming:" {
 		t.Errorf("list: %q", v.Text())
 	}
 	if v := say("8", "", "/set steps loud"); !strings.HasPrefix(v.Text(), "Usage: /set") {
@@ -1235,7 +1225,7 @@ func TestPermit(t *testing.T) {
 	// sender's answer counts.
 	got := permit()
 	v, to := f.chat.await(t, 2, asked)
-	if to != "m1" || v.Text() != "May I use `Bash`?" || v.Note != "{\n  \"command\": \"ls\"\n}" {
+	if to != "m1" || v.Text() != "May I use `Bash`?" || v.Note != `{"command":"ls"}` {
 		t.Errorf("the question = %+v under %s", v, to)
 	}
 	f.chat.in <- chat.Message{ID: "card2", ChatID: "chat", SenderID: "ou_ben", Answer: v.Ask, Allow: true}

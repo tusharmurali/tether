@@ -7,7 +7,7 @@ It keeps one agent process running per conversation. A second message goes to a 
 ## What it does
 
 - One session per chat, and per thread in a chat with threads. A message sent while a run is going reaches the agent in the same run.
-- The message gets a reaction when it arrives. The reply card appears with the agent's first output and fills in as the agent works, with a Stop button while it runs. Each chat or thread chooses what it shows: the tool calls, the reasoning, a footer with the time and tokens used, and whether Lark types the answer out. The list of chats shows the start of the answer.
+- The message gets a reaction when it arrives. The reply card appears with the agent's first output and fills in as the agent works, with a Stop button while it runs. Each chat or thread chooses what it shows: the tool calls, a footer with the time and tokens used, and whether Lark types the answer out. The list of chats shows the start of the answer.
 - When the agent needs permission for a tool call, the person it is working for gets Allow and Deny buttons in the chat.
 - The agent can schedule jobs for itself: a reminder, a follow-up or a recurring check.
 - Access lists say who the bot answers. On Linux with bubblewrap, each sender can have private paths, so a sender's agent sees only that sender's logins.
@@ -87,8 +87,6 @@ respond = "mention"        # in groups: mention, always, never
 bots = "ignore"            # other bots' messages: ignore, mention
 steps = "collapsed"        # the tool calls: collapsed (closed when the run ends), open, off
 inputs = "off"             # what the agent passed each tool call: off, on
-outputs = "errors"         # what each tool call returned: errors (only the failed ones), on, off
-reasoning = "off"          # the reasoning: off, collapsed, open
 footer = "off"             # time and tokens used: off, on
 streaming = "on"           # Lark types the answer out: on, off
 stop = "button"            # a Stop button on a running reply: button, off
@@ -117,15 +115,13 @@ A job's prompt reaches Claude Code declared as a scheduled run, so the agent kno
 
 ## How a reply looks
 
-The settings `respond`, `bots`, `steps`, `inputs`, `outputs`, `reasoning`, `footer`, `streaming` and `stop` can be set for every chat in `[chat]`, for one chat in `[chats.<id>]`, and from a chat or a thread with `/set`.
+The settings `respond`, `bots`, `steps`, `inputs`, `footer`, `streaming` and `stop` can be set for every chat in `[chat]`, for one chat in `[chats.<id>]`, and from a chat or a thread with `/set`.
 
 The answer is all that the agent writes.
 
-The steps are in a bordered panel with a small grey title that counts them and, when the run ends, says how long the tool calls took. Each tool call is a bold line that says how long it ran and whether it is running, succeeded or failed. A line holds 80 characters, and a long run lists its latest 10 tool calls. They list each tool call by the tool's name. With `inputs = "on"` a grey line under each shows the tool's name and the start of what the agent passed it, as the agent wrote it: a command, a path, the text of a file. A call that failed shows what it returned under it, cut to 500 characters. With `outputs = "on"` every call does, and with `outputs = "off"` none does. Everyone in the chat can read it.
+The steps are in a panel whose title counts them. Each tool call is a line with the tool's name, and a call that failed says so. A long run lists its latest 10 tool calls. With `inputs = "on"` a line under each shows the first 80 characters of what the agent passed it, as the agent wrote it: a command, a path, the text of a file. Everyone in the chat can read it.
 
 The footer shows the tokens Claude Code reports for the turn. It reports a subagent's tokens only in a total for the whole session, so the footer leaves them out.
-
-`reasoning` shows what the agent reports of its reasoning, in a panel under the steps. Claude Code reports it only when its own settings have `"showThinkingSummaries": true`, and some models report none.
 
 ## Permission to use a tool
 
@@ -146,14 +142,12 @@ The bridge gives each agent process an MCP server with these tools, limited to t
 
 ## What is not documented
 
-The bridge depends on these behaviours of Claude Code and Lark that their documentation does not state. All but the last were seen to work in December 2026, on Claude Code 2.1.352.
+The bridge depends on these behaviours of Claude Code and Lark that their documentation does not state. They were seen to work in December 2026, on Claude Code 2.1.352.
 
-- Claude Code reports its reasoning in a headless run when `showThinkingSummaries` is set. Its documentation describes the setting for interactive sessions.
 - Claude Code stops a turn when it reads `{"type":"control_request","request":{"subtype":"interrupt"}}` on its input. The Agent SDK sends this line; the command line's documentation does not describe it.
 - Claude Code puts an environment variable into a header of the `--mcp-config` argument. Its documentation describes this for `.mcp.json` files.
 - Claude Code calls the permission prompt tool with the fields `tool_name` and `input`.
 - Lark takes a card of 2,250 lines and refuses one of 2,500. The bridge keeps an answer to 1,000 lines a card.
-- Lark takes an `.opus` or `.mp4` upload in a file message. Its documentation pairs those uploads with audio and video messages, and the bridge has not been tried with one.
 
 ## Limits
 

@@ -81,16 +81,16 @@ func TestAccessAndPrivatePaths(t *testing.T) {
 
 func TestDisplay(t *testing.T) {
 	const lark = "[lark]\napp_id = \"a\"\napp_secret_file = \"s\"\n"
-	c, err := Load(write(t, lark+"[chat]\nsteps = \"off\"\n[chats.oc_1]\nreasoning = \"open\"\n"))
+	c, err := Load(write(t, lark+"[chat]\nsteps = \"off\"\n[chats.oc_1]\ninputs = \"on\"\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	own := c.Chats["oc_1"].Settings.Map()
-	if c.Chat.Steps != "off" || own["reasoning"] != "open" || own["steps"] != "" {
+	if c.Chat.Steps != "off" || own["inputs"] != "on" || own["steps"] != "" {
 		t.Errorf("chat = %+v, chats = %+v", c.Chat, c.Chats)
 	}
 	c, err = Load(write(t, lark))
-	want := map[string]string{"respond": "mention", "bots": "ignore", "steps": "collapsed", "inputs": "off", "outputs": "errors", "reasoning": "off", "footer": "off", "streaming": "on", "stop": "button"}
+	want := map[string]string{"respond": "mention", "bots": "ignore", "steps": "collapsed", "inputs": "off", "footer": "off", "streaming": "on", "stop": "button"}
 	if err != nil || !maps.Equal(c.Chat.Settings.Map(), want) {
 		t.Errorf("default settings = %v, %v", c.Chat.Settings.Map(), err)
 	}

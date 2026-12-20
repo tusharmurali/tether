@@ -1,7 +1,6 @@
 package session
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -119,11 +118,7 @@ func (m *Manager) Permit(ctx context.Context, token, tool string, input json.Raw
 		delete(m.asks, id)
 		m.mu.Unlock()
 	}()
-	var detail bytes.Buffer
-	if json.Indent(&detail, input, "", "  ") != nil {
-		detail.Write(input)
-	}
-	v := chat.View{Items: []chat.Item{{Text: "May I use `" + tool + "`?"}}, Note: bounded(detail.String()), Ask: id}
+	v := chat.View{Items: []chat.Item{{Text: "May I use `" + tool + "`?"}}, Note: bounded(string(input)), Ask: id}
 	reply, err := m.chat.Reply(ctx, origin, v)
 	if err != nil {
 		return false, "The chat could not be asked: " + err.Error()

@@ -275,39 +275,28 @@ func (a *actor) event(ctx context.Context, ev agent.Event) {
 		a.saveSession()
 	case agent.Text:
 		t := a.begin(ctx)
-		t.write(chat.Text, ev.Text, t.stepped) // what it writes after a tool call is a new paragraph
+		t.write(ev.Text, t.stepped) // what it writes after a tool call is a new paragraph
 		t.stepped = false
 		a.show()
-	case agent.Thinking:
-		// Some models say that they are reasoning, but not what.
-		if t := a.begin(ctx); t.view.Settings["reasoning"] != "off" && ev.Text != "" {
-			t.write(chat.Thought, ev.Text, false)
-			a.show()
-		}
 	case agent.ToolUse:
 		t := a.begin(ctx)
 		t.stepped = true
-		t.view.Items = append(t.view.Items, chat.Item{Kind: chat.Tool, ID: ev.ToolID, Tool: ev.Tool, Text: bounded(string(ev.ToolInput)), At: time.Now()})
+		t.view.Items = append(t.view.Items, chat.Item{Kind: chat.Tool, ID: ev.ToolID, Tool: ev.Tool, Text: bounded(string(ev.ToolInput))})
 		a.show()
 	case agent.ToolResult:
 		t := a.begin(ctx)
 		for i := range t.view.Items {
 			if item := &t.view.Items[i]; item.Kind == chat.Tool && item.ID == ev.ToolID {
-				item.Done, item.Failed, item.Output, item.Took = true, ev.Err != "", bounded(ev.Text), time.Since(item.At)
+				item.Failed = ev.Err != ""
 				a.show()
 			}
 		}
-	case agent.Compacted:
-		t := a.begin(ctx)
-		t.view.Items = []chat.Item{{Text: "Compacted the conversation."}}
-		t.stepped = true // what it writes next is a new paragraph
-		a.show()
 	case agent.Exited:
 		a.cause = ev.Err
 	case agent.TurnEnd:
 		t := a.begin(ctx)
 		if t.view.Text() == "" && ev.Text != "" {
-			t.write(chat.Text, ev.Text, true) // nothing of the answer arrived as it was written
+			t.write(ev.Text, true) // nothing of the answer arrived as it was written
 		}
 		t.view.State, t.view.Usage = chat.Done, chat.Usage(ev.Usage)
 		switch {
@@ -323,14 +312,14 @@ func (a *actor) event(ctx context.Context, ev agent.Event) {
 	}
 }
 
-// write adds to what the agent is writing of one kind, or starts a piece of
-// its own when the last thing in the reply is of another kind.
-func (t *turn) write(kind chat.Kind, text string, fresh bool) {
-	if n := len(t.view.Items); n > 0 && t.view.Items[n-1].Kind == kind && !fresh {
+// write adds to what the agent is writing, or starts a piece of its own when
+// the last thing in the reply is a tool call.
+func (t *turn) write(text string, fresh bool) {
+	if n := len(t.view.Items); n > 0 && t.view.Items[n-1].Kind == chat.Text && !fresh {
 		t.view.Items[n-1].Text += text
 		return
 	}
-	t.view.Items = append(t.view.Items, chat.Item{Kind: kind, Text: text})
+	t.view.Items = append(t.view.Items, chat.Item{Text: text})
 }
 
 // exited handles the agent process ending on its own.
@@ -425,10 +414,6 @@ func (a *actor) show() {
 
 // end shows the current reply a last time and closes the turn.
 func (a *actor) end() {
-	// Whatever tool calls were still out have ended with the run.
-	for i, item := range a.turn.view.Items {
-		a.turn.view.Items[i].Done = item.Kind == chat.Tool
-	}
 	a.turn.view.Took = time.Since(a.turn.asked)
 	if !a.m.muted(a) {
 		a.show()
@@ -488,7 +473,7 @@ func (a *actor) status() string {
 	return fmt.Sprintf("State: %s\nSession: %s", state, id)
 }
 
-// bounded cuts a tool call's input or output, which can be a whole file, down to what
+// bounded cuts a tool call's input, which can be a whole file, down to what
 // a reply could show of it.
 func bounded(input string) string {
 	const max = 2000

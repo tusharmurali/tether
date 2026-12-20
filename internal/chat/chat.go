@@ -15,10 +15,6 @@ import (
 //	steps      whether a reply lists the agent's tool calls, and whether the
 //	           list closes when the run ends
 //	inputs     whether each tool call is listed with what the agent passed it
-//	outputs    whether each tool call is listed with what it returned, or
-//	           only those that failed
-//	reasoning  whether a reply shows the agent's reasoning, and whether it
-//	           starts open
 //	footer     whether a finished reply says how long the run took and what
 //	           it used
 //	streaming  whether the platform types an answer out as it is written
@@ -28,8 +24,6 @@ var Settings = map[string][]string{
 	"bots":      {"ignore", "mention"},
 	"steps":     {"collapsed", "open", "off"},
 	"inputs":    {"off", "on"},
-	"outputs":   {"errors", "on", "off"},
-	"reasoning": {"off", "collapsed", "open"},
 	"footer":    {"off", "on"},
 	"streaming": {"on", "off"},
 	"stop":      {"button", "off"},
@@ -104,9 +98,8 @@ const (
 type Kind int
 
 const (
-	Text    Kind = iota // some of the answer, in Markdown
-	Thought             // some of the agent's reasoning
-	Tool                // a tool call
+	Text Kind = iota // some of the answer, in Markdown
+	Tool             // a tool call
 )
 
 // Item is one thing the agent wrote or did during a run.
@@ -114,13 +107,9 @@ type Item struct {
 	Kind Kind
 	Text string // the writing, or a tool call's input
 	// The rest describe a tool call.
-	ID     string        // names the call
-	Tool   string        // the tool's name
-	Done   bool          // the call has returned
-	Failed bool          // and it returned an error
-	Output string        // what it returned
-	At     time.Time     // when the call was made
-	Took   time.Duration // how long it ran
+	ID     string // names the call
+	Tool   string // the tool's name
+	Failed bool   // it returned an error
 }
 
 // Usage is what a run used, as the agent reckons it.

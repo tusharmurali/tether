@@ -24,7 +24,7 @@ func TestParse(t *testing.T) {
 		{"text delta", `{"type":"stream_event","parent_tool_use_id":null,"event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hi"}}}`,
 			[]agent.Event{{Kind: agent.Text, Text: "hi"}}},
 		{"thinking delta", `{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"hm"}}}`,
-			[]agent.Event{{Kind: agent.Thinking, Text: "hm"}}},
+			nil},
 		{"subagent text is not the answer", `{"type":"stream_event","parent_tool_use_id":"toolu_1","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"x"}}}`,
 			nil},
 		{"tool use", `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"ls"}}]}}`,
@@ -33,18 +33,14 @@ func TestParse(t *testing.T) {
 			[]agent.Event{{Kind: agent.ToolUse, Tool: "Read", ToolID: "toolu_1", ToolInput: json.RawMessage(`{}`)},
 				{Kind: agent.ToolUse, Tool: "Grep", ToolID: "toolu_2", ToolInput: json.RawMessage(`{}`)}}},
 		{"their results together", `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"a"},{"type":"tool_result","tool_use_id":"toolu_2","content":"b","is_error":true}]}}`,
-			[]agent.Event{{Kind: agent.ToolResult, ToolID: "toolu_1", Text: "a"}, {Kind: agent.ToolResult, ToolID: "toolu_2", Text: "b", Err: "failed"}}},
+			[]agent.Event{{Kind: agent.ToolResult, ToolID: "toolu_1"}, {Kind: agent.ToolResult, ToolID: "toolu_2", Err: "failed"}}},
 		{"tool result", `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"a.txt","is_error":false}]}}`,
-			[]agent.Event{{Kind: agent.ToolResult, ToolID: "toolu_1", Text: "a.txt"}}},
-		{"failed tool result in blocks", `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_1","content":[{"type":"text","text":"no such "},{"type":"text","text":"file"}],"is_error":true}]}}`,
-			[]agent.Event{{Kind: agent.ToolResult, ToolID: "toolu_1", Text: "no such file", Err: "failed"}}},
+			[]agent.Event{{Kind: agent.ToolResult, ToolID: "toolu_1"}}},
 		{"a subagent's tool result", `{"type":"user","parent_tool_use_id":"toolu_9","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"x"}]}}`,
 			nil},
 		{"the bridge's own message", `{"type":"user","message":{"content":"hello"}}`, nil},
 		{"assistant text is skipped", `{"type":"assistant","message":{"content":[{"type":"text","text":"hi"}]}}`,
 			nil},
-		{"compacted", `{"type":"system","subtype":"compact_boundary"}`,
-			[]agent.Event{{Kind: agent.Compacted}}},
 		{"result", `{"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"s1","total_cost_usd":0.25,"usage":{"input_tokens":4,"cache_creation_input_tokens":100,"cache_read_input_tokens":1000,"output_tokens":83}}`,
 			[]agent.Event{{Kind: agent.TurnEnd, Text: "done", SessionID: "s1", Usage: agent.Usage{InputTokens: 1104, OutputTokens: 83}}}},
 		{"API error", `{"type":"result","subtype":"success","is_error":true,"result":"Invalid API key","session_id":"s1"}`,
@@ -168,7 +164,7 @@ func TestSendWritesPriority(t *testing.T) {
 		}
 		got = append(got, line.Priority+"/"+line.Origin.Kind)
 	}
-	if want := []string{"/", "next/", "now/human", "later/"}; !slices.Equal(got, want) {
+	if want := []string{"/", "next/", "now/", "later/"}; !slices.Equal(got, want) {
 		t.Errorf("lines carry %q, want %q", got, want)
 	}
 }

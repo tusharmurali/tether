@@ -3,7 +3,7 @@ package chat
 import "testing"
 
 func TestText(t *testing.T) {
-	v := View{Items: []Item{{Text: "a"}, {Kind: Tool}, {Kind: Thought, Text: "hm"}, {}, {Text: "b"}}}
+	v := View{Items: []Item{{Text: "a"}, {Kind: Tool}, {}, {Text: "b"}}}
 	if got := v.Text(); got != "a\n\nb" {
 		t.Errorf("the answer is %q", got)
 	}
@@ -18,7 +18,6 @@ func TestEmpty(t *testing.T) {
 		"nothing":             {View{}, true},
 		"nothing written":     {View{Items: []Item{{}}}, true},
 		"writing":             {View{Items: []Item{{Text: "a"}}}, false},
-		"reasoning":           {View{Settings: off, Items: []Item{{Kind: Thought, Text: "hm"}}}, false},
 		"a call":              {View{Items: []Item{{Kind: Tool}}}, false},
 		"a call, steps off":   {View{Settings: off, Items: []Item{{Kind: Tool}}}, true},
 		"writing after calls": {View{Settings: off, Items: []Item{{Kind: Tool}, {Text: "a"}}}, false},

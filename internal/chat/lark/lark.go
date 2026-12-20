@@ -115,7 +115,7 @@ func (c *Chat) post(ctx context.Context, to chat.Message, msgType, content strin
 // fileTypes are the kinds of file Lark knows, by extension. The rest are
 // uploaded as a stream of bytes.
 var fileTypes = map[string]string{
-	".opus": larkim.CreateFileFileTypeOpus, ".mp4": larkim.CreateFileFileTypeMp4, ".pdf": larkim.CreateFileFileTypePdf,
+	".pdf": larkim.CreateFileFileTypePdf,
 	".doc": larkim.CreateFileFileTypeDoc, ".docx": larkim.CreateFileFileTypeDoc,
 	".xls": larkim.CreateFileFileTypeXls, ".xlsx": larkim.CreateFileFileTypeXls,
 	".ppt": larkim.CreateFileFileTypePpt, ".pptx": larkim.CreateFileFileTypePpt,
