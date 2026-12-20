@@ -77,7 +77,7 @@ func (m *Manager) fire(ctx context.Context, j store.Job) time.Time {
 		Scope: j.Scope,
 		Msg:   origin,
 		Text:  fmt.Sprintf("[Job #%d, scheduled %q, is due.]\n\n%s", j.ID, j.Schedule, j.Prompt),
-		Fresh: j.Fresh, Unasked: true,
+		Fresh: j.Fresh, Unasked: true, Scheduled: true,
 	}
 	if j.Fresh {
 		req.Scope += "#job" + strconv.FormatInt(j.ID, 10) // away from the conversation's own session

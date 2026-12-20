@@ -72,7 +72,7 @@ func New(ctx context.Context, opts Options, log *slog.Logger) (*Chat, error) {
 }
 
 // Receive holds the long connection open and reconnects as needed.
-func (c *Chat) Receive(ctx context.Context, handle func(chat.Message)) error {
+func (c *Chat) Receive(ctx context.Context, handle func(chat.Message) string) error {
 	events := dispatcher.NewEventDispatcher("", "").OnP2MessageReceiveV1(
 		func(_ context.Context, ev *larkim.P2MessageReceiveV1) error {
 			// Lark redelivers an event that is not acknowledged within seconds,
@@ -83,10 +83,7 @@ func (c *Chat) Receive(ctx context.Context, handle func(chat.Message)) error {
 			return nil
 		}).OnP2CardActionTrigger(
 		func(_ context.Context, ev *callback.CardActionTriggerEvent) (*callback.CardActionTriggerResponse, error) {
-			if m, ok := pressed(ev); ok {
-				handle(m)
-			}
-			return &callback.CardActionTriggerResponse{}, nil
+			return answered(ev, handle), nil
 		})
 	ws := larkws.NewClient(c.opts.AppID, c.opts.AppSecret, larkws.WithEventHandler(events),
 		larkws.WithDomain(c.opts.Domain), larkws.WithLogLevel(larkcore.LogLevelError))
@@ -200,6 +197,18 @@ func (c *Chat) React(ctx context.Context, id, emoji string) (func(context.Contex
 		}
 		return nil
 	}, nil
+}
+
+// answered passes on the press of one of a card's buttons, and answers it
+// with what handle says of it, which Lark shows to whoever pressed.
+func answered(ev *callback.CardActionTriggerEvent, handle func(chat.Message) string) *callback.CardActionTriggerResponse {
+	resp := &callback.CardActionTriggerResponse{}
+	if m, ok := pressed(ev); ok {
+		if said := handle(m); said != "" {
+			resp.Toast = &callback.Toast{Type: "info", Content: said}
+		}
+	}
+	return resp
 }
 
 // pressed converts the press of one of a card's buttons.

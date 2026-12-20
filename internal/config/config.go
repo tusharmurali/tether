@@ -106,6 +106,9 @@ type Settings struct {
 	// or "collapsed" for a list that closes when the run ends and opens when
 	// clicked.
 	Steps string `toml:"steps"`
+	// Inputs is whether each tool call is listed with what the agent passed
+	// it, as the agent wrote it: "on" or "off", which lists the tool's name.
+	Inputs string `toml:"inputs"`
 	// Narration is where what the agent writes before a tool call goes:
 	// "steps" for the list of tool calls, which leaves the answer to be what
 	// it writes after the last one, or "answer".
@@ -126,7 +129,7 @@ type Settings struct {
 
 // Map returns the value of each of chat.Settings, by name.
 func (s Settings) Map() map[string]string {
-	return map[string]string{"respond": s.Respond, "bots": s.Bots, "steps": s.Steps,
+	return map[string]string{"respond": s.Respond, "bots": s.Bots, "steps": s.Steps, "inputs": s.Inputs,
 		"narration": s.Narration, "reasoning": s.Reasoning, "footer": s.Footer, "streaming": s.Streaming, "stop": s.Stop}
 }
 
@@ -182,7 +185,7 @@ func Default() Config {
 	return Config{
 		Agent: Agent{Command: "claude", Dir: "~"},
 		Chat: Chat{Priority: "next", Ack: "Typing", UpdateInterval: 300 * time.Millisecond,
-			Settings: Settings{Respond: "mention", Bots: "ignore", Steps: "collapsed", Narration: "steps", Reasoning: "collapsed", Footer: "off", Streaming: "on", Stop: "button"}},
+			Settings: Settings{Respond: "mention", Bots: "ignore", Steps: "collapsed", Inputs: "off", Narration: "steps", Reasoning: "collapsed", Footer: "off", Streaming: "on", Stop: "button"}},
 		Session: Session{Idle: 30 * time.Minute, MaxWarm: 8},
 		Run:     Run{Drain: 5 * time.Minute},
 		State:   "~/.local/state/tether",

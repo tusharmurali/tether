@@ -1,7 +1,6 @@
 package lark
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -54,7 +53,13 @@ func answer(v chat.View, text string) string {
 
 // card returns the Lark card that shows v, with answer in the place of the
 // answer. Streaming writes to that element by its ID.
-func card(v chat.View, answer string) string {
+func card(v chat.View, answer string) string { return section(v, answer, true, true, false) }
+
+// section returns one of the cards of a reply that takes several. The first
+// has the head: what came before the answer. The last has the tail: how the
+// run ended, and the controls. A plain one shows the answer as it was
+// written, not as Markdown.
+func section(v chat.View, answer string, head, tail, plain bool) string {
 	tools := 0
 	for _, item := range v.Items {
 		if item.Kind == chat.Tool {
@@ -83,16 +88,20 @@ func card(v chat.View, answer string) string {
 			case item.Done:
 				mark = "✓"
 			}
-			steps = append(steps, mark+" "+item.Tool+" "+cut(item.Text, 80))
+			step := mark + " " + item.Tool
+			if v.Settings["inputs"] == "on" {
+				step += " " + cut(item.Text, 80)
+			}
+			steps = append(steps, step)
 		}
 	}
 	var elements []map[string]any
-	if len(thoughts) > 0 {
+	if head && len(thoughts) > 0 {
 		elements = append(elements, panel("Reasoning", v.Settings["reasoning"] == "open", map[string]any{
 			"tag": "markdown", "text_size": "notation", "content": latest(strings.Join(thoughts, "\n\n"))}))
 	}
 	count := plural(tools, "step")
-	if tools > 0 && v.Settings["steps"] != "off" {
+	if head && tools > 0 && v.Settings["steps"] != "off" {
 		if earlier > 0 {
 			steps = append([]string{fmt.Sprint(earlier, " earlier")}, steps...)
 		}
@@ -101,26 +110,32 @@ func card(v chat.View, answer string) string {
 		elements = append(elements, panel(count, v.Settings["steps"] == "open" || v.State == chat.Running, map[string]any{
 			"tag": "div", "text": map[string]any{"tag": "plain_text", "text_size": "notation", "content": strings.Join(steps, "\n")}}))
 	}
-	if answer != "" || streams(v) { // streaming writes to it
+	if plain && answer != "" {
+		elements = append(elements, map[string]any{"tag": "div", "text": map[string]any{"tag": "plain_text", "content": answer}})
+	} else if answer != "" || streams(v) { // streaming writes to it
 		elements = append(elements, map[string]any{"tag": "markdown", "element_id": "answer", "content": answer})
 	}
-	if v.Note != "" { // not Markdown
-		elements = append(elements, map[string]any{"tag": "div", "text": map[string]any{"tag": "plain_text", "content": v.Note}})
+	note := ""
+	if tail {
+		note = v.Note
 	}
-	if v.State != chat.Running && v.Settings["footer"] == "on" {
+	if note != "" { // not Markdown
+		elements = append(elements, map[string]any{"tag": "div", "text": map[string]any{"tag": "plain_text", "content": note}})
+	}
+	if tail && v.State != chat.Running && v.Settings["footer"] == "on" {
 		footer := []string{short(v.Took)}
 		if tools > 0 {
 			footer = append(footer, count)
 		}
 		if v.Usage.InputTokens > 0 {
-			footer = append(footer, fmt.Sprintf("%s tokens in, %s out", thousands(v.Usage.InputTokens), thousands(v.Usage.OutputTokens)))
+			footer = append(footer, fmt.Sprintf("%d tokens in, %d out", v.Usage.InputTokens, v.Usage.OutputTokens))
 		}
 		elements = append(elements, map[string]any{"tag": "markdown", "text_size": "notation", "content": strings.Join(footer, " · ")})
 	}
-	if v.State == chat.Running && v.Stop != "" && v.Settings["stop"] != "off" {
+	if tail && v.State == chat.Running && v.Stop != "" && v.Settings["stop"] != "off" {
 		elements = append(elements, button("Stop", "default", map[string]any{"stop": v.Stop}))
 	}
-	if v.Ask != "" {
+	if tail && v.Ask != "" {
 		var columns []map[string]any
 		for _, b := range []map[string]any{
 			button("Allow", "primary", map[string]any{"ask": v.Ask, "allow": true}),
@@ -130,10 +145,8 @@ func card(v chat.View, answer string) string {
 		}
 		elements = append(elements, map[string]any{"tag": "column_set", "columns": columns})
 	}
+	// Lark writes the card's line in the list of chats from what the card says.
 	config := map[string]any{"streaming_mode": streams(v)}
-	if !streams(v) { // Lark says in the list of chats that a streaming card is being written
-		config["summary"] = map[string]any{"content": cut(cmp.Or(answer, v.Note), 100)}
-	}
 	var b strings.Builder
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false) // a card is not a web page, and escapes count toward its size
@@ -197,14 +210,6 @@ func short(d time.Duration) string {
 	return d.Round(time.Second).String()
 }
 
-// thousands writes a count of tokens: 310, or 45.2k.
-func thousands(n int) string {
-	if n < 1000 {
-		return fmt.Sprint(n)
-	}
-	return fmt.Sprintf("%.1fk", float64(n)/1000)
-}
-
 // What Lark answers when an answer is written to a card that is no longer
 // streaming.
 const (
@@ -225,7 +230,9 @@ type reply struct {
 
 // Update shows v. An answer too long for one card is shown a card's worth at
 // a time while it is being written, and in full across several cards once it
-// is finished.
+// is finished. Lark refuses a card for some of what Markdown can say, such
+// as an image it was not given; a finished answer it refuses is shown as it
+// was written.
 func (r *reply) Update(ctx context.Context, v chat.View) error {
 	parts := split(v.Text(), func(part string) bool {
 		return strings.Count(part, "\n") <= maxLines && len(card(v, answer(v, part))) <= maxCard
@@ -233,18 +240,36 @@ func (r *reply) Update(ctx context.Context, v chat.View) error {
 	if v.State == chat.Running {
 		parts = parts[len(parts)-1:]
 	}
-	shown := answer(v, parts[0])
+	// How the run ended is said where the answer ends: on the last card.
+	last := len(parts) - 1
+	parts[last] = answer(v, parts[last])
 	// frame is the card without its answer: two cards with one frame differ
 	// in their answers alone.
-	if err := r.show(ctx, v.State != chat.Running, streams(v), card(v, shown), card(v, ""), shown); err != nil {
+	final := v.State != chat.Running
+	if err := r.written(final, func(plain bool) error {
+		return r.show(ctx, final, streams(v), section(v, parts[0], true, last == 0, plain), section(v, "", true, last == 0, false), parts[0])
+	}); err != nil {
 		return err
 	}
-	for _, part := range parts[1:] {
-		if err := r.send(card(chat.View{State: v.State}, part)); err != nil {
+	for i, part := range parts[1:] {
+		if err := r.written(final, func(plain bool) error {
+			return r.send(section(v, part, false, i+1 == last, plain))
+		}); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// written sends a card with its answer as Markdown, and a finished one that
+// fails again with its answer plain.
+func (r *reply) written(final bool, send func(plain bool) error) error {
+	err := send(false)
+	if err != nil && final {
+		r.c.log.Warn("card sent again with its answer plain", "err", err)
+		err = send(true)
+	}
+	return err
 }
 
 // show sends the card, or changes the one sent. A card that will change is
@@ -305,6 +330,7 @@ func (r *reply) show(ctx context.Context, final, streaming bool, content, frame,
 		if !resp.Success() {
 			return fmt.Errorf("end streaming: code %d: %s", resp.Code, resp.Msg)
 		}
+		r.typing = false
 		r.seq++
 	}
 	resp, err := r.c.api.Cardkit.V1.Card.Update(ctx, larkcardkit.NewUpdateCardReqBuilder().CardId(r.card).

@@ -39,7 +39,7 @@ type Config struct {
 	Prompt         string         // added to the agent's system prompt
 
 	// Talk and Operate list, by sender ID, who the bot answers and who may
-	// use /new, /stop and /jobs. An empty list means everyone the list
+	// use /new, /stop, /jobs and /set. An empty list means everyone the list
 	// before it lets in.
 	Talk, Operate []string
 	// Private lists paths each sender has a copy of their own of, kept under
@@ -135,7 +135,7 @@ func (m *Manager) Run(ctx context.Context) error {
 	close(m.replayed)
 	m.running.Go(func() { m.keepTime(ctx) })
 	// Every conversation lives under ctx, whichever call starts it.
-	err := m.chat.Receive(receiving, func(msg chat.Message) { m.handle(ctx, msg) })
+	err := m.chat.Receive(receiving, func(msg chat.Message) string { return m.handle(ctx, msg) })
 	m.running.Wait()
 	m.posting.Wait()
 	return err
@@ -176,20 +176,24 @@ type request struct {
 	// Unasked marks a job's or webhook's prompt: nobody typed it, so it is
 	// never read as a command and its message gets no acknowledgement.
 	Unasked bool
+	// Scheduled marks a job's prompt, which is due on the bridge's schedule.
+	Scheduled bool
 }
 
-func (m *Manager) handle(ctx context.Context, msg chat.Message) {
+// handle takes an incoming message. What it returns is for whoever pressed
+// a control.
+func (m *Manager) handle(ctx context.Context, msg chat.Message) string {
 	if msg.Answer != "" { // one of a reply's allow and deny controls was pressed
-		m.decide(msg)
-		return
+		return m.decide(msg)
 	}
 	if msg.Stop != "" { // a reply's stop control was pressed
 		m.submit(ctx, request{ID: "stop-" + uuid.NewString(), Scope: msg.Stop, Msg: msg, Text: "/stop"})
-		return
+		return ""
 	}
 	if m.wanted(msg) {
 		m.submit(ctx, request{ID: msg.ID, Scope: msg.Scope(), Msg: msg, Text: msg.Text})
 	}
+	return ""
 }
 
 // submit records a request and, unless it was recorded before, has it done.

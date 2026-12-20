@@ -3,6 +3,7 @@ package claude
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -33,11 +34,11 @@ func TestParse(t *testing.T) {
 			[]agent.Event{{Kind: agent.ToolUse, Tool: "Read", ToolID: "toolu_1", ToolInput: json.RawMessage(`{}`)},
 				{Kind: agent.ToolUse, Tool: "Grep", ToolID: "toolu_2", ToolInput: json.RawMessage(`{}`)}}},
 		{"their results together", `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"a"},{"type":"tool_result","tool_use_id":"toolu_2","content":"b","is_error":true}]}}`,
-			[]agent.Event{{Kind: agent.ToolResult, ToolID: "toolu_1", Text: "a"}, {Kind: agent.ToolResult, ToolID: "toolu_2", Text: "b", Err: "failed"}}},
+			[]agent.Event{{Kind: agent.ToolResult, ToolID: "toolu_1"}, {Kind: agent.ToolResult, ToolID: "toolu_2", Err: "failed"}}},
 		{"tool result", `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"a.txt","is_error":false}]}}`,
-			[]agent.Event{{Kind: agent.ToolResult, ToolID: "toolu_1", Text: "a.txt"}}},
+			[]agent.Event{{Kind: agent.ToolResult, ToolID: "toolu_1"}}},
 		{"failed tool result in blocks", `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_1","content":[{"type":"text","text":"no such "},{"type":"text","text":"file"}],"is_error":true}]}}`,
-			[]agent.Event{{Kind: agent.ToolResult, ToolID: "toolu_1", Text: "no such file", Err: "failed"}}},
+			[]agent.Event{{Kind: agent.ToolResult, ToolID: "toolu_1", Err: "failed"}}},
 		{"a subagent's tool result", `{"type":"user","parent_tool_use_id":"toolu_9","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"x"}]}}`,
 			nil},
 		{"the bridge's own message", `{"type":"user","message":{"content":"hello"}}`, nil},
@@ -51,6 +52,8 @@ func TestParse(t *testing.T) {
 			[]agent.Event{{Kind: agent.TurnEnd, SessionID: "s1", Err: "Invalid API key"}}},
 		{"interrupted result", `{"type":"result","subtype":"error_during_execution","is_error":true,"result":"","session_id":"s1"}`,
 			[]agent.Event{{Kind: agent.TurnEnd, SessionID: "s1", Err: "error_during_execution"}}},
+		{"failed result that says why", `{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["No conversation found with session ID: s0"],"session_id":"s0"}`,
+			[]agent.Event{{Kind: agent.TurnEnd, SessionID: "s0", Err: "No conversation found with session ID: s0"}}},
 		{"other system line", `{"type":"system","subtype":"status"}`, nil},
 		{"not json", `Waiting for background work`, nil},
 	}
@@ -125,6 +128,10 @@ cat > /dev/null`)}
 	if strings.Contains(string(args), "secret") || !strings.Contains(string(args), `"Authorization":"Bearer ${TETHER_TOKEN}"`) {
 		t.Errorf("arguments = %s", args)
 	}
+	// The chat cannot answer the agent's question tool, so it is not offered.
+	if !strings.Contains(string(args), "--disallowedTools AskUserQuestion") {
+		t.Errorf("arguments = %s", args)
+	}
 }
 
 // A message's priority is written on its line as Claude Code reads it, and
@@ -161,6 +168,48 @@ func TestSendWritesPriority(t *testing.T) {
 	}
 	if want := []string{"/", "next/", "now/human", "later/"}; !slices.Equal(got, want) {
 		t.Errorf("lines carry %q, want %q", got, want)
+	}
+}
+
+// A job's prompt is declared as a scheduled run, which Claude Code takes only
+// from a process started for it, and one from outside the chat as text that
+// nobody typed.
+func TestSendSaysWhereAMessageComesFrom(t *testing.T) {
+	dir := t.TempDir()
+	s, err := (&Agent{Command: script(t, "#!/bin/sh\nprintf '%s' \"$CLAUDE_CODE_HOST_SCHEDULED_RUN\" > env\ncat > input")}).Start(context.Background(), agent.Options{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for _, m := range []agent.Message{{Text: "x"}, {Text: "x", Source: agent.Scheduled, Priority: agent.Now}, {Text: "x", Source: agent.Outside}} {
+		if err := s.Send(m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var lines []string
+	for deadline := time.Now().Add(5 * time.Second); len(lines) < 3 && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		b, _ := os.ReadFile(filepath.Join(dir, "input"))
+		lines = strings.Split(strings.TrimSpace(string(b)), "\n")
+	}
+	var got []string
+	for _, l := range lines {
+		var line struct {
+			Origin struct {
+				Kind, Subkind, FireReason string
+			} `json:"origin"`
+			Synthetic bool `json:"isSynthetic"`
+			Composed  bool `json:"client_composed"`
+		}
+		if err := json.Unmarshal([]byte(l), &line); err != nil {
+			t.Fatalf("line %q: %v", l, err)
+		}
+		got = append(got, fmt.Sprint(line.Origin.Kind, "/", line.Origin.Subkind, "/", line.Origin.FireReason, "/", line.Synthetic, "/", line.Composed))
+	}
+	if want := []string{"///false/false", "task-notification/scheduled-trigger/scheduled/false/false", "///true/true"}; !slices.Equal(got, want) {
+		t.Errorf("lines carry %q, want %q", got, want)
+	}
+	if env, _ := os.ReadFile(filepath.Join(dir, "env")); string(env) != "1" {
+		t.Errorf("CLAUDE_CODE_HOST_SCHEDULED_RUN = %q", env)
 	}
 }
 

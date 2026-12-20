@@ -24,7 +24,8 @@ import (
 
 // fakeChat records what the bridge shows. Messages are fed in through in.
 type fakeChat struct {
-	in chan chat.Message
+	in   chan chat.Message
+	said chan string // what the bridge said of the press of a control
 
 	mu     sync.Mutex
 	cards  map[string]chat.View // by card ID
@@ -63,17 +64,31 @@ func (c *fakeChat) History(_ context.Context, chatID, threadID string, n int) ([
 }
 
 func newFakeChat() *fakeChat {
-	return &fakeChat{in: make(chan chat.Message), cards: map[string]chat.View{}, to: map[string]string{}, change: make(chan struct{}, 1024)}
+	return &fakeChat{in: make(chan chat.Message), said: make(chan string, 16), cards: map[string]chat.View{}, to: map[string]string{}, change: make(chan struct{}, 1024)}
 }
 
-func (c *fakeChat) Receive(ctx context.Context, handle func(chat.Message)) error {
+func (c *fakeChat) Receive(ctx context.Context, handle func(chat.Message) string) error {
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
 		case m := <-c.in:
-			handle(m)
+			if said := handle(m); said != "" {
+				c.said <- said
+			}
 		}
+	}
+}
+
+// told returns what the bridge said of the press of a control.
+func (c *fakeChat) told(t testing.TB) string {
+	t.Helper()
+	select {
+	case said := <-c.said:
+		return said
+	case <-time.After(5 * time.Second):
+		t.Fatal("nothing was said of the press")
+		return ""
 	}
 }
 
@@ -209,6 +224,7 @@ type fakeSession struct {
 	mu     sync.Mutex
 	texts  []string // what it was sent
 	prios  []agent.Priority
+	from   []agent.Source
 }
 
 func (s *fakeSession) sent() []string {
@@ -225,7 +241,7 @@ func (s *fakeSession) finish() {
 
 func (s *fakeSession) Send(m agent.Message) error {
 	s.mu.Lock()
-	s.texts, s.prios = append(s.texts, m.Text), append(s.prios, m.Priority)
+	s.texts, s.prios, s.from = append(s.texts, m.Text), append(s.prios, m.Priority), append(s.from, m.Source)
 	s.mu.Unlock()
 	switch m.Text[strings.LastIndex(m.Text, "\n")+1:] { // what was typed, after what the bridge says of it
 	case "long":
@@ -439,6 +455,8 @@ func TestKilledAndCompacted(t *testing.T) {
 	f.chat.await(t, 1, func(v chat.View) bool { return v.Text() == "working" })
 	f.agent.session(0).events <- agent.Event{Kind: agent.Compacted}
 	f.chat.await(t, 1, func(v chat.View) bool { return v.Text() == "Compacted the conversation." })
+	f.agent.session(0).events <- agent.Event{Kind: agent.Text, Text: "more"}
+	f.chat.await(t, 1, func(v chat.View) bool { return v.Text() == "Compacted the conversation.\n\nmore" })
 	f.agent.session(0).events <- agent.Event{Kind: agent.Killed, Err: "it was killed (SIGKILL)"}
 	f.agent.session(0).Close()
 	if v, _ := f.chat.reply(t, 1); v.State != chat.Failed || v.Note != "The agent stopped unexpectedly: it was killed (SIGKILL). Send your message again." {
@@ -794,6 +812,10 @@ func TestAgentSetsAJobAndItRuns(t *testing.T) {
 	if last := sent[len(sent)-1]; !strings.HasPrefix(last, "[Job #2,") || !strings.HasSuffix(last, "say it is time") {
 		t.Errorf("the agent was told %q", last)
 	}
+	// What a person typed and what a job set reach the agent as such.
+	if from := f.agent.session(0).from; from[0] != agent.Typed || from[len(from)-1] != agent.Scheduled {
+		t.Errorf("the messages came from %q", from)
+	}
 	if out, _ := f.m.ListJobs(token); out != "No jobs." {
 		t.Errorf("after a one-off job ran, jobs = %q", out)
 	}
@@ -902,6 +924,9 @@ func TestWakeAndSend(t *testing.T) {
 	}
 	if sent := f.agent.session(0).sent(); len(sent) != 1 || sent[0] != "An alert:\n\n/status" {
 		t.Errorf("the agent was sent %q", sent)
+	}
+	if from := f.agent.session(0).from; from[0] != agent.Outside {
+		t.Errorf("the prompt came from %q", from)
 	}
 	f.m.Wake("hook-1", "oc_ops", "hook-alerts", "again", true)   // the same event, delivered twice
 	f.m.Wake("hook-2", "oc_ops", "hook-alerts", "/status", true) // never read as a command
@@ -1066,7 +1091,7 @@ func TestSetChangesWhatARunShows(t *testing.T) {
 	if v := say("6", "t", "hello"); len(of(v, chat.Thought)) != 1 || v.Items[0] != (chat.Item{Kind: chat.Thought, Text: "let me look"}) || v.Settings["reasoning"] != "collapsed" {
 		t.Errorf("reasoning: %+v", v)
 	}
-	if v := say("7", "", "/set"); v.Text() != "bots: ignore\nfooter: \nnarration: \nreasoning: off\nrespond: mention\nsteps: off\nstop: \nstreaming:" {
+	if v := say("7", "", "/set"); v.Text() != "bots: ignore\nfooter: \ninputs: \nnarration: \nreasoning: off\nrespond: mention\nsteps: off\nstop: \nstreaming:" {
 		t.Errorf("list: %q", v.Text())
 	}
 	if v := say("8", "", "/set steps loud"); !strings.HasPrefix(v.Text(), "Usage: /set") {
@@ -1333,6 +1358,9 @@ func TestPermit(t *testing.T) {
 	if g := <-got; g.allow || g.why != "This was denied in the chat." {
 		t.Errorf("after someone else allowed and the sender denied: %+v", g)
 	}
+	if said := f.chat.told(t); said != "Only the person the agent is working for can answer." {
+		t.Errorf("someone else was told %q", said)
+	}
 	if v, _ := f.chat.reply(t, 2); v.Text() != "May I use `Bash`? Denied." || v.Ask != "" {
 		t.Errorf("the answered question = %+v", v)
 	}
@@ -1358,6 +1386,9 @@ func TestPermit(t *testing.T) {
 		t.Errorf("the question left open = %+v", v)
 	}
 	f.chat.in <- chat.Message{ID: "card4", ChatID: "chat", SenderID: "ou_ana", Answer: v.Ask, Allow: true} // too late
+	if said := f.chat.told(t); said != "This is no longer waiting for an answer." {
+		t.Errorf("a late press was told %q", said)
+	}
 
 	if allow, _ := f.m.Permit(f.ctx, "not-a-token", "Bash", nil); allow {
 		t.Error("a call was allowed without a running agent's token")

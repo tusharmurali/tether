@@ -79,7 +79,7 @@ func TestCard(t *testing.T) {
 		{Kind: chat.Tool, Tool: "Grep", Text: `{}`},
 		{Kind: chat.Text, Text: "Two files."},
 	}
-	on := map[string]string{"steps": "open", "reasoning": "collapsed", "footer": "on", "streaming": "on"}
+	on := map[string]string{"steps": "open", "inputs": "on", "reasoning": "collapsed", "footer": "on", "streaming": "on"}
 	for name, c := range map[string]struct {
 		view      chat.View
 		streaming bool
@@ -94,7 +94,7 @@ func TestCard(t *testing.T) {
 			"markdown: Two files.", "button: Stop",
 		}},
 		"under way, narration in the answer": {chat.View{Settings: map[string]string{"narration": "answer"}, Items: items[1:]}, false, []string{
-			"panel 3 steps (open true): ✓ Bash {\"command\":\"ls\"}\n✗ Read {\"file_path\":\"" + strings.Repeat("a", 66) + "…\n• Grep {}",
+			"panel 3 steps (open true): ✓ Bash\n✗ Read\n• Grep",
 			"markdown: Looking.\n\nTwo files.",
 		}},
 		"under way, steps off": {chat.View{Settings: map[string]string{"steps": "off"}, Items: items[1:]}, false, []string{"markdown: Two files."}},
@@ -102,10 +102,10 @@ func TestCard(t *testing.T) {
 			Usage: chat.Usage{InputTokens: 45200, OutputTokens: 310}}, false, []string{
 			"panel 1 step (open true): ✓ Bash {\"command\":\"ls\"}",
 			"markdown: Looking.",
-			"markdown: 1m23s · 1 step · 45.2k tokens in, 310 out",
+			"markdown: 1m23s · 1 step · 45200 tokens in, 310 out",
 		}},
 		"finished, steps collapsed": {chat.View{State: chat.Done, Settings: map[string]string{"steps": "collapsed"}, Items: items[1:3]}, false, []string{
-			"panel 1 step (open false): ✓ Bash {\"command\":\"ls\"}", "markdown: Looking."}},
+			"panel 1 step (open false): ✓ Bash", "markdown: Looking."}},
 		"finished, footer off":   {chat.View{State: chat.Done, Items: items[1:2], Took: time.Second}, false, []string{"markdown: Looking."}},
 		"finished with no words": {chat.View{State: chat.Done}, false, []string{"markdown: Done."}},
 		"stopped":                {chat.View{State: chat.Stopped, Items: items[1:2]}, false, []string{"markdown: Looking.\n\nStopped."}},
@@ -127,7 +127,7 @@ func TestCard(t *testing.T) {
 			chat.Item{Kind: chat.Thought, Text: strings.Repeat("x", 999)})
 	}
 	_, got := elements(t, chat.View{Items: long})
-	if len(got) != 2 || !strings.HasPrefix(got[1], "panel 25 steps (open true): 5 earlier\n✓ T5 \n") || !strings.HasSuffix(got[1], "✓ T24 ") {
+	if len(got) != 2 || !strings.HasPrefix(got[1], "panel 25 steps (open true): 5 earlier\n✓ T5\n") || !strings.HasSuffix(got[1], "✓ T24") {
 		t.Errorf("a long run's steps = %q", got)
 	}
 	if n := len(got[0]); n < maxThoughtBytes || n > maxThoughtBytes+100 || !strings.HasSuffix(got[0], "xxx") {
@@ -135,6 +135,13 @@ func TestCard(t *testing.T) {
 	}
 	if got := latest(strings.Repeat("é\n", maxThoughtLines*2)); strings.Count(got, "\n") != maxThoughtLines || !strings.HasPrefix(got, "…\né") {
 		t.Errorf("reasoning of many lines is cut to %q…", got[:20])
+	}
+}
+
+// The card's line in the list of chats is Lark's to write.
+func TestCardLeavesItsSummaryToLark(t *testing.T) {
+	if c := card(chat.Say("## Done"), "## Done"); strings.Contains(c, "summary") {
+		t.Errorf("the card: %s", c)
 	}
 }
 
@@ -158,9 +165,11 @@ func (f *fakeLark) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls, f.bodies = append(f.calls, call), append(f.bodies, body)
-	if f.refuse != nil && f.refuse(call) != 0 {
-		fmt.Fprintf(w, `{"code":%d,"msg":"refused"}`, f.refuse(call))
-		return
+	if f.refuse != nil {
+		if code := f.refuse(call); code != 0 {
+			fmt.Fprintf(w, `{"code":%d,"msg":"refused"}`, code)
+			return
+		}
 	}
 	fmt.Fprintf(w, `{"code":0,"msg":"ok","data":{"message_id":"om_%d","card_id":"card","image_key":"img_1","file_key":"file_1"}}`, len(f.calls))
 }
@@ -257,7 +266,7 @@ func TestReplyStreamsTheAnswer(t *testing.T) {
 	body := expect("the finished reply", "PATCH /cardkit/v1/cards/card/settings", whole)
 	card, _ := body["card"].(map[string]any)
 	data, _ := card["data"].(string)
-	if streaming, got := parts(t, data); streaming || !reflect.DeepEqual(got, []string{"panel 1 step (open true): One\n• Bash ", "markdown: Two, three, four."}) {
+	if streaming, got := parts(t, data); streaming || !reflect.DeepEqual(got, []string{"panel 1 step (open true): One\n• Bash", "markdown: Two, three, four."}) {
 		t.Errorf("the finished card: streaming %v, %q", streaming, got)
 	}
 
@@ -281,6 +290,99 @@ func TestLongAnswerTakesSeveralCards(t *testing.T) {
 	}
 	if calls, _ := f.taken(); len(calls) != 3 {
 		t.Errorf("a finished answer: %q", calls)
+	}
+}
+
+// The first card of a long answer has what came before it, and the last how
+// the run ended.
+func TestLongAnswerEndsOnItsLastCard(t *testing.T) {
+	c, f := withFakeLark(t)
+	v := chat.View{State: chat.Stopped, Settings: map[string]string{"footer": "on", "steps": "open"}, Items: []chat.Item{
+		{Kind: chat.Tool, Tool: "Bash"}, {Text: strings.Repeat("line\n", maxLines*2+1)}}}
+	if _, err := c.Send(context.Background(), "oc_1", v); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var cards [][]string
+	for _, body := range f.bodies {
+		_, shown := parts(t, body["content"].(string))
+		cards = append(cards, shown)
+	}
+	if len(cards) != 3 {
+		t.Fatalf("%d cards", len(cards))
+	}
+	if first := cards[0]; len(first) != 2 || !strings.HasPrefix(first[0], "panel 1 step") || strings.Contains(first[1], "Stopped.") {
+		t.Errorf("the first card: %.80q", first)
+	}
+	if len(cards[1]) != 1 {
+		t.Errorf("the middle card: %.80q", cards[1])
+	}
+	if last := cards[2]; len(last) != 2 || !strings.HasSuffix(last[0], "line\n\n\nStopped.") || !strings.Contains(last[1], "1 step") {
+		t.Errorf("the last card: %.80q", last)
+	}
+}
+
+// Lark refuses a card for some of what Markdown can say. A finished answer
+// is then shown as it was written, and one still being written waits.
+func TestRefusedAnswerIsShownAsWritten(t *testing.T) {
+	c, f := withFakeLark(t)
+	ctx, text := context.Background(), "![logo](https://example.com/logo.png)"
+	refused := 0
+	f.refuse = func(call string) int {
+		if refused++; refused == 1 {
+			return 200570
+		}
+		return 0
+	}
+	plain := func(body map[string]any, key string) string {
+		t.Helper()
+		content, _ := body[key].(string)
+		if card, ok := body[key].(map[string]any); ok {
+			content, _ = card["data"].(string)
+		}
+		var card struct {
+			Body struct {
+				Elements []struct {
+					Tag  string
+					Text struct{ Tag, Content string }
+				}
+			}
+		}
+		if err := json.Unmarshal([]byte(content), &card); err != nil || len(card.Body.Elements) != 1 {
+			t.Fatalf("the card: %v: %s", err, content)
+		}
+		e := card.Body.Elements[0]
+		return e.Tag + " " + e.Text.Tag + " " + e.Text.Content
+	}
+
+	// A card sent as it is.
+	if _, err := c.Send(ctx, "oc_1", chat.View{State: chat.Done, Items: []chat.Item{{Text: text}}}); err != nil {
+		t.Fatal(err)
+	}
+	if calls, body := f.taken(); len(calls) != 2 || plain(body, "content") != "div plain_text "+text {
+		t.Errorf("a refused card: %q, %v", calls, body)
+	}
+
+	// A card that was being written.
+	r, err := c.Send(ctx, "oc_1", chat.View{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.taken()
+	refused = 0
+	if err := r.Update(ctx, chat.View{Items: []chat.Item{{Text: text}}}); err == nil {
+		t.Error("an answer being written was refused, and no error")
+	}
+	if calls, _ := f.taken(); len(calls) != 1 {
+		t.Errorf("an answer being written: %q", calls)
+	}
+	refused = 0
+	if err := r.Update(ctx, chat.View{State: chat.Done, Items: []chat.Item{{Text: text}}}); err != nil {
+		t.Fatal(err)
+	}
+	if calls, body := f.taken(); len(calls) != 2 || plain(body, "card") != "div plain_text "+text {
+		t.Errorf("a refused change: %q, %v", calls, body)
 	}
 }
 

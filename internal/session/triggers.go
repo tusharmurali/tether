@@ -231,16 +231,23 @@ func (m *Manager) drop(a *actor) {
 }
 
 // decide takes the press of an allow or deny control. Only the person who
-// was asked may answer.
-func (m *Manager) decide(msg chat.Message) {
+// was asked may answer; anyone else, or a press that comes too late, is told
+// why nothing happened.
+func (m *Manager) decide(msg chat.Message) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if q, ok := m.asks[msg.Answer]; ok && q.from == msg.SenderID {
-		select {
-		case q.allow <- msg.Allow:
-		default: // answered already
-		}
+	q, ok := m.asks[msg.Answer]
+	switch {
+	case !ok:
+		return "This is no longer waiting for an answer."
+	case q.from != msg.SenderID:
+		return "Only the person the agent is working for can answer."
 	}
+	select {
+	case q.allow <- msg.Allow:
+	default: // answered already
+	}
+	return ""
 }
 
 // muted reports whether a's run is to post nothing.

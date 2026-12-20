@@ -127,7 +127,7 @@ func TestApprove(t *testing.T) {
 	b := &backend{}
 	session := connect(t, b)
 	for tool, want := range map[string]string{
-		"Read": `{"behavior":"allow"}`,
+		"Read": `{"behavior":"allow","updatedInput":{"x":1}}`,
 		"Bash": `{"behavior":"deny","message":"Denied."}`,
 	} {
 		res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "approve",

@@ -101,6 +101,21 @@ func TestPressed(t *testing.T) {
 	}
 }
 
+// Whoever presses a button is shown what the bridge says of the press.
+func TestPressIsAnswered(t *testing.T) {
+	ev := &callback.CardActionTriggerEvent{Event: &callback.CardActionTriggerRequest{
+		Operator: &callback.Operator{OpenID: "ou_sender"},
+		Action:   &callback.CallBackAction{Value: map[string]any{"ask": "q1"}},
+		Context:  &callback.Context{OpenMessageID: "om_1", OpenChatID: "oc_1"},
+	}}
+	if resp := answered(ev, func(chat.Message) string { return "Not yours." }); resp.Toast == nil || resp.Toast.Content != "Not yours." {
+		t.Errorf("response = %+v", resp)
+	}
+	if resp := answered(ev, func(chat.Message) string { return "" }); resp.Toast != nil {
+		t.Errorf("a press with nothing said of it = %+v", resp.Toast)
+	}
+}
+
 func TestQuote(t *testing.T) {
 	c := &Chat{opts: Options{AppID: "cli_me"}}
 	deleted := true

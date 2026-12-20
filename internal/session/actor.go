@@ -218,6 +218,12 @@ func (a *actor) send(ctx context.Context, req request, text string) {
 		text = a.inContext(ctx, req.Msg, text)
 	}
 	m := agent.Message{ID: uuid.NewString(), Text: text}
+	switch {
+	case req.Scheduled:
+		m.Source = agent.Scheduled
+	case req.Unasked:
+		m.Source = agent.Outside
+	}
 	if len(a.pending) > 0 {
 		m.Priority = cfg.Priority
 	}
@@ -300,12 +306,14 @@ func (a *actor) event(ctx context.Context, ev agent.Event) {
 		t := a.begin(ctx)
 		for i := range t.view.Items {
 			if item := &t.view.Items[i]; item.Kind == chat.Tool && item.ID == ev.ToolID {
-				item.Done, item.Failed, item.Result = true, ev.Err != "", bounded(ev.Text)
+				item.Done, item.Failed = true, ev.Err != ""
 				a.show()
 			}
 		}
 	case agent.Compacted:
-		a.begin(ctx).view.Items = []chat.Item{{Text: "Compacted the conversation."}}
+		t := a.begin(ctx)
+		t.view.Items = []chat.Item{{Text: "Compacted the conversation."}}
+		t.stepped = true // what it writes next is a new paragraph
 		a.show()
 	case agent.Killed:
 		a.cause = ev.Err

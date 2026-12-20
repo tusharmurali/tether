@@ -14,6 +14,7 @@ import (
 //	bots       which messages from other bots are answered
 //	steps      whether a reply lists the agent's tool calls, and whether the
 //	           list closes when the run ends
+//	inputs     whether each tool call is listed with what the agent passed it
 //	narration  where what the agent writes before a tool call goes: with the
 //	           steps, or in the answer
 //	reasoning  whether a reply shows the agent's reasoning, and whether it
@@ -26,6 +27,7 @@ var Settings = map[string][]string{
 	"respond":   {"mention", "always", "never"},
 	"bots":      {"ignore", "mention"},
 	"steps":     {"collapsed", "open", "off"},
+	"inputs":    {"off", "on"},
 	"narration": {"steps", "answer"},
 	"reasoning": {"collapsed", "open", "off"},
 	"footer":    {"off", "on"},
@@ -116,7 +118,6 @@ type Item struct {
 	Tool   string // the tool's name
 	Done   bool   // the call has returned
 	Failed bool   // and it returned an error
-	Result string // what it returned
 }
 
 // Usage is what a run used, as the agent reckons it.
@@ -200,8 +201,9 @@ type Reply interface {
 type Chat interface {
 	// Receive calls handle for each incoming message until ctx ends. Calls
 	// may overlap, and two messages sent close together may arrive in
-	// either order. handle must return quickly.
-	Receive(ctx context.Context, handle func(Message)) error
+	// either order. handle must return quickly. What it returns of the press
+	// of a control, if anything, is shown to whoever pressed it.
+	Receive(ctx context.Context, handle func(Message) string) error
 	// Reply posts v as a reply to a message.
 	Reply(ctx context.Context, to Message, v View) (Reply, error)
 	// Send posts v in the chat with the given ID, as a message of its own.

@@ -4,6 +4,7 @@ package claude
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"os/exec"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -71,16 +73,22 @@ func (a *Agent) Start(ctx context.Context, opts agent.Options) (agent.Session, e
 		if err != nil {
 			return nil, err
 		}
+		// With a permission prompt tool, Claude Code offers the agent a tool
+		// that asks the user a question. The chat has no way to answer one,
+		// so it is turned off and the agent asks in what it writes.
 		args = append(args, "--mcp-config", string(config), "--allowedTools", "mcp__"+server,
-			"--permission-prompt-tool", "mcp__"+server+"__approve")
+			"--permission-prompt-tool", "mcp__"+server+"__approve", "--disallowedTools", "AskUserQuestion")
 	}
 	args = append(args, a.Args...)
 
 	argv := append(slices.Clone(opts.Wrap), command)
 	cmd := exec.Command(argv[0], append(argv[1:], args...)...)
 	cmd.Dir = opts.Dir
+	// Claude Code takes a message declared as a scheduled run only from a
+	// process started with this set.
+	cmd.Env = append(os.Environ(), "CLAUDE_CODE_HOST_SCHEDULED_RUN=1")
 	if opts.ToolsURL != "" {
-		cmd.Env = append(os.Environ(), tokenEnv+"="+opts.ToolsToken)
+		cmd.Env = append(cmd.Env, tokenEnv+"="+opts.ToolsToken)
 	}
 	cmd.Stderr = a.Stderr
 	// Its own process group, so Close can signal the agent and everything it started.
@@ -185,7 +193,13 @@ func (s *session) Send(m agent.Message) error {
 	if m.Priority != "" {
 		line["priority"] = string(m.Priority)
 	}
-	if m.Priority == agent.Now {
+	switch {
+	case m.Source == agent.Scheduled:
+		line["origin"] = map[string]any{"kind": "task-notification", "subkind": "scheduled-trigger", "fireReason": "scheduled"}
+	case m.Source == agent.Outside:
+		// Composed here, so a leading slash is not read as a command.
+		line["isSynthetic"], line["client_composed"] = true, true
+	case m.Priority == agent.Now:
 		// With a human origin, work that can continue in the background is
 		// moved there rather than cancelled.
 		line["origin"] = map[string]any{"kind": "human"}
@@ -230,6 +244,7 @@ type line struct {
 	Parent    string   `json:"parent_tool_use_id"`
 	Result    string   `json:"result"`
 	IsError   bool     `json:"is_error"`
+	Errors    []string `json:"errors"`
 	Answered  []string `json:"user_message_uuids"`
 	Commands  []string `json:"slash_commands"`
 	Usage     struct {
@@ -260,9 +275,7 @@ type block struct {
 	Name    string          `json:"name"`
 	Input   json.RawMessage `json:"input"`
 	ToolID  string          `json:"tool_use_id"`
-	Content json.RawMessage `json:"content"` // a tool's result: text, or blocks of it
 	IsError bool            `json:"is_error"`
-	Text    string          `json:"text"`
 }
 
 // blocks reads a message's content. Content that is not a list has none.
@@ -323,11 +336,6 @@ func parse(b []byte) []agent.Event {
 				continue
 			}
 			ev := agent.Event{Kind: agent.ToolResult, ToolID: c.ToolID}
-			if json.Unmarshal(c.Content, &ev.Text) != nil {
-				for _, part := range blocks(c.Content) {
-					ev.Text += part.Text
-				}
-			}
 			if c.IsError {
 				ev.Err = "failed"
 			}
@@ -340,7 +348,7 @@ func parse(b []byte) []agent.Event {
 				OutputTokens: l.Usage.Output}}
 		switch {
 		case l.Subtype != "success":
-			ev.Err = l.Subtype
+			ev.Err = cmp.Or(strings.Join(l.Errors, "; "), l.Subtype)
 		case l.IsError: // an API error, which the result then describes
 			ev.Err, ev.Text = l.Result, ""
 		}

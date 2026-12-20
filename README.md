@@ -15,7 +15,7 @@ It keeps one agent process running per conversation. A second message goes to a 
 - Idle processes are closed and resumed on the next message. A run whose process dies is reported, and `[run]` can set time limits that stop a stuck one. A message or webhook request that arrives during a restart is answered after it.
 - Images, files, audio and video sent to the bot are saved for the agent to open. A message that replies to another, or forwards others, reaches the agent with what it refers to, and with who sent it and in which chat.
 - The agent can post a file or an image from disk in the chat.
-- A long answer continues across several cards.
+- A long answer continues across several cards. While it is being written, its card shows the latest card's worth.
 - It works with a Claude subscription login or `ANTHROPIC_API_KEY`, because it runs the `claude` command as you would.
 
 ## Install
@@ -50,7 +50,7 @@ tether run
 
 A run that a job or webhook starts posts once, when it ends, so a chat is not pinged for work in progress.
 
-To run it as a service on Linux, copy `systemd/tether@.service` to `/etc/systemd/system/` and enable it for the user that owns the config: `systemctl enable --now tether@bot`. `systemctl reload` rereads the config file without stopping any run. A stop waits for running turns to finish, for as long as `run.drain`. The unit gives it 330 seconds (`TimeoutStopSec`), which fits the default drain of 5 minutes: raise both together. To cap memory, set `MemoryMax` on the unit: an agent that outgrows it is killed alone.
+To run it as a service on Linux, copy the `tether` binary to `/usr/local/bin/` and `systemd/tether@.service` to `/etc/systemd/system/`, and enable it for the user that owns the config: `systemctl enable --now tether@bot`. `systemctl reload` rereads the config file without stopping any run. A stop waits for running turns to finish, for as long as `run.drain`. The unit gives it 330 seconds (`TimeoutStopSec`), which fits the default drain of 5 minutes: raise both together. To cap memory, set `MemoryMax` on the unit: an agent that outgrows it is killed alone.
 
 ## In a chat
 
@@ -87,6 +87,7 @@ private = []               # paths each sender gets a copy of their own of
 respond = "mention"        # in groups: mention, always, never
 bots = "ignore"            # other bots' messages: ignore, mention
 steps = "collapsed"        # the tool calls: collapsed (closed when the run ends), open, off
+inputs = "off"             # what the agent passed each tool call: off, on
 narration = "steps"        # what is written before a tool call: steps (listed with them), answer
 reasoning = "collapsed"    # the reasoning: collapsed, open, off
 footer = "off"             # time and tokens used: off, on
@@ -127,11 +128,15 @@ fresh = false              # true: its runs keep a session of their own, apart f
 
 A webhook request is signed the way GitHub signs its own: the header `X-Hub-Signature-256: sha256=<hex>` holds the HMAC-SHA256 of the body under the secret. A request with GitHub's `X-GitHub-Delivery` header runs once, however many times it is delivered.
 
+A job's prompt reaches Claude Code declared as a scheduled run, and a webhook's as text that nobody typed, so the agent knows that no one in the chat wrote it.
+
 ## How a reply looks
 
-The settings `respond`, `bots`, `steps`, `narration`, `reasoning`, `footer`, `streaming` and `stop` can be set for every chat in `[chat]`, for one chat in `[chats.<id>]`, and from a chat or a thread with `/set`.
+The settings `respond`, `bots`, `steps`, `inputs`, `narration`, `reasoning`, `footer`, `streaming` and `stop` can be set for every chat in `[chat]`, for one chat in `[chats.<id>]`, and from a chat or a thread with `/set`.
 
 The answer is what the agent writes after its last tool call. What it wrote before a call is shown while that call runs, and is then listed with the steps. With `narration = "answer"` all of it stays in the answer.
+
+The steps list each tool call by the tool's name. With `inputs = "on"` each also shows the start of what the agent passed it, as the agent wrote it: a command, a path, the text of a file. Everyone in the chat can read it.
 
 The footer shows the tokens Claude Code reports for the turn. It reports a subagent's tokens only in a total for the whole session, so the footer leaves them out.
 
@@ -139,7 +144,9 @@ The footer shows the tokens Claude Code reports for the turn. It reports a subag
 
 ## Permission to use a tool
 
-The agent's permission mode and rules are Claude Code's own: set them in `agent.args` and in Claude Code's settings. When they call for a prompt, the bridge asks in the chat, under the message the agent is answering, and shows the tool and its input. Only the sender of that message can answer. A question still open when the run ends is closed as not answered, and a run that a job or a webhook started is refused, since nobody is there to answer.
+The agent's permission mode and rules are Claude Code's own: set them in `agent.args` and in Claude Code's settings. When they call for a prompt, the bridge asks in the chat, under the message the agent is answering, and shows the tool and its input. Only the sender of that message can answer; anyone else who presses is told so. A question still open when the run ends is closed as not answered, and a run that a job or a webhook started is refused, since nobody is there to answer.
+
+Claude Code's tool for asking the user a question (`AskUserQuestion`) is turned off, since the chat cannot answer one. The agent asks in its answer instead.
 
 ## How the agent uses the bridge
 
@@ -170,11 +177,14 @@ The bridge depends on these behaviours of Claude Code and Lark that their docume
 - Two messages sent within the same instant may reach the agent in either order. Lark's long connection does not promise an order.
 - `agent.private` needs Linux and bubblewrap.
 - Lark reads its own tags in an answer, such as `<a>`, `<font>` and `<at>`. One written outside code is not shown, and an unclosed one can hide the text after it. Text in backticks or in a code block is shown as written.
+- Lark refuses a card for some Markdown: an image given by its URL, or more than five tables in one message. A finished answer it refuses is shown as plain text, as the agent wrote it. To show an image, the agent posts the file.
 
 ## Development
 
 ```sh
+gofmt -l .
 go vet ./...
+staticcheck ./...
 go test -race ./...
 go test -bench WarmMessage ./internal/session
 ```
