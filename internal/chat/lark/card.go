@@ -280,9 +280,7 @@ func (r *reply) show(ctx context.Context, final, streaming bool, content, frame,
 		return nil
 	}
 	r.seq++
-	if final {
-		defer func(start time.Time) { r.c.log.Info("card finished", "took", time.Since(start)) }(time.Now())
-	}
+	start := time.Now()
 	if streaming && frame == r.frame {
 		resp, err := r.c.api.Cardkit.V1.CardElement.Content(ctx, larkcardkit.NewContentCardElementReqBuilder().
 			CardId(r.card).ElementId("answer").
@@ -301,18 +299,6 @@ func (r *reply) show(ctx context.Context, final, streaming bool, content, frame,
 		}
 		r.seq++
 	}
-	if r.typing && !streaming {
-		resp, err := r.c.api.Cardkit.V1.Card.Settings(ctx, larkcardkit.NewSettingsCardReqBuilder().CardId(r.card).
-			Body(larkcardkit.NewSettingsCardReqBodyBuilder().Settings(`{"config":{"streaming_mode":false}}`).Sequence(r.seq).Build()).Build())
-		if err != nil {
-			return err
-		}
-		if !resp.Success() {
-			return fmt.Errorf("end streaming: code %d: %s", resp.Code, resp.Msg)
-		}
-		r.typing = false
-		r.seq++
-	}
 	resp, err := r.c.api.Cardkit.V1.Card.Update(ctx, larkcardkit.NewUpdateCardReqBuilder().CardId(r.card).
 		Body(larkcardkit.NewUpdateCardReqBodyBuilder().Sequence(r.seq).
 			Card(larkcardkit.NewCardBuilder().Type("card_json").Data(content).Build()).Build()).Build())
@@ -322,7 +308,25 @@ func (r *reply) show(ctx context.Context, final, streaming bool, content, frame,
 	if !resp.Success() {
 		return fmt.Errorf("update: code %d: %s", resp.Code, resp.Msg)
 	}
-	r.frame, r.answer, r.typing = frame, answer, streaming
+	r.frame, r.answer = frame, answer
+	if final {
+		r.c.log.Info("card finished", "took", time.Since(start))
+	}
+	// Streaming mode is ended after the card is shown, since ending it changes
+	// nothing the reader sees. If that fails the reply stands, and Lark ends
+	// the mode itself after a time.
+	if r.typing && !streaming {
+		r.seq++
+		resp, err := r.c.api.Cardkit.V1.Card.Settings(ctx, larkcardkit.NewSettingsCardReqBuilder().CardId(r.card).
+			Body(larkcardkit.NewSettingsCardReqBodyBuilder().Settings(`{"config":{"streaming_mode":false}}`).Sequence(r.seq).Build()).Build())
+		if err == nil && !resp.Success() {
+			err = fmt.Errorf("code %d: %s", resp.Code, resp.Msg)
+		}
+		if err != nil {
+			r.c.log.Warn("end streaming", "err", err)
+		}
+	}
+	r.typing = streaming
 	return nil
 }
 

@@ -275,7 +275,13 @@ func TestReplyStreamsTheAnswer(t *testing.T) {
 	expect("the answer when Lark refuses it", written)
 	refuse(streamClosed)
 	update(view(chat.Done, chat.Item{Text: "One"}, tool, chat.Item{Text: "Two, three, four."}))
-	body := expect("the finished reply", "PATCH /cardkit/v1/cards/card/settings", whole)
+	// The finished card is sent before streaming mode is ended.
+	f.mu.Lock()
+	body := f.bodies[len(f.bodies)-2]
+	f.mu.Unlock()
+	if ended := expect("the finished reply", whole, "PATCH /cardkit/v1/cards/card/settings"); ended["settings"] != `{"config":{"streaming_mode":false}}` {
+		t.Errorf("streaming mode ended with %v", ended)
+	}
 	card, _ := body["card"].(map[string]any)
 	data, _ := card["data"].(string)
 	if streaming, got := parts(t, data); streaming || !reflect.DeepEqual(got, []string{"panel 1 step (open true): Bash", "markdown: One\n\nTwo, three, four."}) {
@@ -448,5 +454,28 @@ func TestAttach(t *testing.T) {
 	}
 	if err := c.Attach(context.Background(), chat.Message{ChatID: "oc_1"}, filepath.Join(dir, "missing")); err == nil {
 		t.Error("a missing file was sent")
+	}
+}
+
+// A finished reply stands when Lark will not end its streaming mode.
+func TestReplyStandsWhenStreamingIsNotEnded(t *testing.T) {
+	c, f := withFakeLark(t)
+	ctx := context.Background()
+	on := map[string]string{"streaming": "on"}
+	r, err := c.Reply(ctx, chat.Message{ID: "om_q"}, chat.View{Settings: on})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.refuse = func(call string) int {
+		if strings.HasSuffix(call, "/settings") {
+			return streamClosed
+		}
+		return 0
+	}
+	if err := r.Update(ctx, chat.View{State: chat.Done, Settings: on, Items: []chat.Item{{Text: "Hi"}}}); err != nil {
+		t.Errorf("the finished reply: %v", err)
+	}
+	if calls, _ := f.taken(); !slices.Equal(calls[2:], []string{"PUT /cardkit/v1/cards/card", "PATCH /cardkit/v1/cards/card/settings"}) {
+		t.Errorf("calls: %q", calls)
 	}
 }
