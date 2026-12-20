@@ -14,7 +14,8 @@ import (
 //	bots       which messages from other bots are answered
 //	steps      whether a reply lists the agent's tool calls, and whether the
 //	           list closes when the run ends
-//	inputs     whether each tool call is listed with what the agent passed it
+//	inputs     whether each tool call is listed with what the agent passed it,
+//	           not with what the agent says it is for
 //	footer     whether a finished reply says how long the run took and what
 //	           it used
 //	streaming  whether the platform types an answer out as it is written
@@ -23,7 +24,7 @@ var Settings = map[string][]string{
 	"respond":   {"mention", "always", "never"},
 	"bots":      {"ignore", "mention"},
 	"steps":     {"collapsed", "open", "off"},
-	"inputs":    {"on", "off"},
+	"inputs":    {"off", "on"},
 	"footer":    {"off", "on"},
 	"streaming": {"on", "off"},
 	"stop":      {"button", "off"},
@@ -110,6 +111,8 @@ type Item struct {
 	// The rest describe a tool call.
 	ID     string // names the call
 	Tool   string // the tool's name
+	Note   string // what the agent says the call is for, if it says
+	Done   bool   // it returned
 	Failed bool   // it returned an error
 }
 
@@ -124,6 +127,8 @@ type View struct {
 	State State
 	Items []Item // what the agent has written and done so far, in order
 	Note  string // more to say that is not Markdown, such as why the run failed
+	// Thinking says the agent is thinking: it has yet to write or call a tool.
+	Thinking bool
 	// Stop, when set, has a running reply offer a stop control. Pressing it
 	// is received as a Message whose Stop holds this value.
 	Stop string
@@ -167,6 +172,21 @@ func (v View) Text() string {
 		}
 	}
 	return strings.Join(parts, "\n\n")
+}
+
+// Last returns the end of the answer: what was written after the last tool
+// call, or all of it when nothing was.
+func (v View) Last() string {
+	last := 0
+	for i, item := range v.Items {
+		if item.Kind == Tool {
+			last = i
+		}
+	}
+	if end := (View{Items: v.Items[last:]}).Text(); end != "" {
+		return end
+	}
+	return v.Text()
 }
 
 // Reply is a message the bot posted. It is used by one goroutine at a time.

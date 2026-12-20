@@ -77,8 +77,8 @@ func parts(t *testing.T, content string) (streaming bool, shown []string) {
 func TestCard(t *testing.T) {
 	items := []chat.Item{
 		{Kind: chat.Text, Text: "Looking."},
-		{Kind: chat.Tool, Tool: "Bash", Text: `{"command":"ls"}`},
-		{Kind: chat.Tool, Tool: "Read", Text: `{"file_path":"` + strings.Repeat("a", 100) + `"}`, Failed: true},
+		{Kind: chat.Tool, Tool: "Bash", Text: `{"command":"ls"}`, Note: "List the files", Done: true},
+		{Kind: chat.Tool, Tool: "Read", Text: `{"file_path":"` + strings.Repeat("a", 100) + `"}`, Done: true, Failed: true},
 		{Kind: chat.Tool, Tool: "Grep", Text: `{}`},
 		{Kind: chat.Text, Text: "Two files."},
 	}
@@ -92,21 +92,24 @@ func TestCard(t *testing.T) {
 		"nothing yet, not streaming": {chat.View{Stop: "chat"}, false, []string{"button: Stop"}},
 		"nothing yet, stop off":      {chat.View{Stop: "chat", Settings: map[string]string{"stop": "off"}}, false, nil},
 		"under way": {chat.View{Stop: "chat", Settings: on, Items: items}, true, []string{
-			"panel 3 steps (open true): Bash {\"command\":\"ls\"}\nRead {\"file_path\":\"" + strings.Repeat("a", 61) + "… · failed\nGrep {}",
+			"panel 3 steps (open true): Bash {\"command\":\"ls\"}\nRead {\"file_path\":\"" + strings.Repeat("a", 61) + "… · failed\nGrep {} · running",
 			"markdown: Looking.\n\nTwo files.", "button: Stop",
 		}},
 		"under way, inputs off": {chat.View{Settings: map[string]string{"inputs": "off"}, Items: items}, false, []string{
-			"panel 3 steps (open true): Bash\nRead · failed\nGrep", "markdown: Looking.\n\nTwo files.",
+			"panel 3 steps (open true): Bash: List the files\nRead · failed\nGrep · running", "markdown: Looking.\n\nTwo files.",
 		}},
+		"thinking": {chat.View{Stop: "chat", Thinking: true, Items: items[:1]}, false, []string{"markdown: Looking.", "div: Thinking…", "button: Stop"}},
+		"stopped in a step": {chat.View{State: chat.Stopped, Thinking: true, Items: items[3:4]}, false, []string{
+			"panel 1 step (open false): Grep", "markdown: Stopped."}},
 		"under way, steps off": {chat.View{Settings: map[string]string{"steps": "off"}, Items: items}, false, []string{"markdown: Looking.\n\nTwo files."}},
 		"finished": {chat.View{State: chat.Done, Stop: "chat", Settings: on, Items: items[:2], Took: 83400 * time.Millisecond,
 			Usage: chat.Usage{InputTokens: 45200, OutputTokens: 310}}, false, []string{
 			"panel 1 step (open true): Bash {\"command\":\"ls\"}",
 			"markdown: Looking.",
-			"markdown: 1m23s · 1 step · 45200 tokens in, 310 out",
+			"div: 1m23s · 1 step · 45200 tokens in, 310 out",
 		}},
 		"finished, steps collapsed": {chat.View{State: chat.Done, Settings: map[string]string{"steps": "collapsed"}, Items: items[:2]}, false, []string{
-			"panel 1 step (open false): Bash {\"command\":\"ls\"}", "markdown: Looking."}},
+			"panel 1 step (open false): Bash: List the files", "markdown: Looking."}},
 		"finished, footer off":   {chat.View{State: chat.Done, Items: items[:1], Took: time.Second}, false, []string{"markdown: Looking."}},
 		"finished with no words": {chat.View{State: chat.Done}, false, []string{"markdown: Done."}},
 		"stopped":                {chat.View{State: chat.Stopped, Items: items[:1]}, false, []string{"markdown: Looking.\n\nStopped."}},
@@ -124,7 +127,7 @@ func TestCard(t *testing.T) {
 	// A long run lists its latest steps.
 	var long []chat.Item
 	for i := range maxSteps + 5 {
-		long = append(long, chat.Item{Kind: chat.Tool, Tool: fmt.Sprint("T", i)})
+		long = append(long, chat.Item{Kind: chat.Tool, Tool: fmt.Sprint("T", i), Done: true})
 	}
 	_, got := elements(t, chat.View{Items: long})
 	if len(got) != 1 || !strings.HasPrefix(got[0], "panel 15 steps (open true): 5 earlier\nT5\n") || !strings.HasSuffix(got[0], "\nT14") {
@@ -132,26 +135,28 @@ func TestCard(t *testing.T) {
 	}
 }
 
-// A step is text as it is, not Markdown.
+// A step is text as it is, not Markdown, in the small grey type of what is
+// said beside the answer.
 func TestStepIsPlainText(t *testing.T) {
 	v := chat.View{State: chat.Done, Items: []chat.Item{{Kind: chat.Tool, Tool: "mcp__tether__send_file"}, {Kind: chat.Text, Text: "Done"}}}
-	if c, want := card(v, "Done"), `{"tag":"div","text":{"content":"mcp__tether__send_file","tag":"plain_text"}}`; !strings.Contains(c, want) {
+	if c, want := card(v, "Done"), `{"tag":"div","text":{"content":"mcp__tether__send_file","tag":"plain_text","text_color":"grey","text_size":"notation"}}`; !strings.Contains(c, want) {
 		t.Errorf("no %s in the card: %s", want, c)
 	}
 }
 
-// The card's line in the list of chats is the answer on one line, not a
-// panel's title.
+// The card's line in the list of chats is the end of the answer on one line:
+// not a panel's title, and not what the agent wrote before its last tool
+// call.
 func TestCardSummaryIsTheAnswer(t *testing.T) {
-	v := chat.View{State: chat.Done, Settings: map[string]string{"steps": "collapsed"}, Items: []chat.Item{
-		{Kind: chat.Tool, Tool: "Bash"}, {Kind: chat.Text, Text: "Done"}}}
 	said, want := "**Done.**\n\n- `one`\n- "+strings.Repeat("x", 120), "**Done.** - `one` - "+strings.Repeat("x", 100)+"…"
+	v := chat.View{State: chat.Done, Settings: map[string]string{"steps": "collapsed"}, Items: []chat.Item{
+		{Kind: chat.Text, Text: "Looking."}, {Kind: chat.Tool, Tool: "Bash"}, {Kind: chat.Text, Text: said}}}
 	var c struct {
 		Config struct {
 			Summary struct{ Content string }
 		}
 	}
-	if err := json.Unmarshal([]byte(card(v, said)), &c); err != nil || c.Config.Summary.Content != want {
+	if err := json.Unmarshal([]byte(card(v, v.Text())), &c); err != nil || c.Config.Summary.Content != want {
 		t.Errorf("the summary: %q, %v", c.Config.Summary.Content, err)
 	}
 }

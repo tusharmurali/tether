@@ -309,18 +309,21 @@ func (a *actor) event(ctx context.Context, ev agent.Event) {
 		t.first = a.heard
 	}
 	switch ev.Kind {
+	case agent.Thinking:
+		t.view.Thinking = true
+		a.show()
 	case agent.Text:
 		t.write(ev.Text, t.stepped) // what it writes after a tool call is a new paragraph
-		t.stepped = false
+		t.stepped, t.view.Thinking = false, false
 		a.show()
 	case agent.ToolUse:
-		t.stepped = true
-		t.view.Items = append(t.view.Items, chat.Item{Kind: chat.Tool, ID: ev.ToolID, Tool: ev.Tool, Text: bounded(string(ev.ToolInput))})
+		t.stepped, t.view.Thinking = true, false
+		t.view.Items = append(t.view.Items, chat.Item{Kind: chat.Tool, ID: ev.ToolID, Tool: ev.Tool, Text: bounded(string(ev.ToolInput)), Note: ev.ToolNote})
 		a.show()
 	case agent.ToolResult:
 		for i := range t.view.Items {
 			if item := &t.view.Items[i]; item.Kind == chat.Tool && item.ID == ev.ToolID {
-				item.Failed = ev.Err != ""
+				item.Done, item.Failed = true, ev.Err != ""
 				a.show()
 			}
 		}
@@ -328,7 +331,7 @@ func (a *actor) event(ctx context.Context, ev agent.Event) {
 		if t.view.Text() == "" && ev.Text != "" {
 			t.write(ev.Text, true) // nothing of the answer arrived as it was written
 		}
-		t.view.State, t.view.Usage = chat.Done, chat.Usage(ev.Usage)
+		t.view.State, t.view.Usage, t.view.Thinking = chat.Done, chat.Usage(ev.Usage), false
 		switch {
 		case a.stopping:
 			t.view.State = chat.Stopped

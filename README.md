@@ -88,7 +88,7 @@ private = []               # paths each sender gets a copy of their own of
 respond = "mention"        # in groups: mention, always, never
 bots = "ignore"            # other bots' messages: ignore, mention
 steps = "collapsed"        # the tool calls: collapsed (closed when the run ends), open, off
-inputs = "on"              # what the agent passed each tool call: on, off
+inputs = "off"             # what the agent passed each tool call: off, on
 footer = "off"             # time and tokens used: off, on
 streaming = "on"           # Lark types the answer out: on, off
 stop = "button"            # a Stop button on a running reply: button, off
@@ -121,7 +121,11 @@ The settings `respond`, `bots`, `steps`, `inputs`, `footer`, `streaming` and `st
 
 The answer is all that the agent writes.
 
-The steps are in a panel whose title counts them. Each tool call is a line with the tool's name and what the agent passed it, as Claude Code reports it, cut to 80 characters: `Bash {"command":"ls"}`. A call that failed says so. A long run lists its latest 10 tool calls. Everyone in the chat can read the steps; with `inputs = "off"` a line is the tool's name alone.
+The steps are in a panel whose title counts them. Each tool call is a line with the tool's name and what the agent says the call is for, where Claude Code has it say: `Bash: List the files`. A call that has not returned says it is running, and one that failed says so. A long run lists its latest 10 tool calls. Everyone in the chat can read the steps; with `inputs = "on"` a line is the tool's name and what the agent passed it, as Claude Code reports it, cut to 80 characters: `Bash {"command":"ls"}`.
+
+While the agent thinks, a running reply says so. Claude Code does not report what it thinks.
+
+A reply's line in the list of chats is the end of the answer: what the agent wrote after its last tool call.
 
 The footer shows the tokens Claude Code reports for the turn. It reports a subagent's tokens only in a total for the whole session, so the footer leaves them out.
 

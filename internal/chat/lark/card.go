@@ -72,13 +72,20 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 			if called++; called <= earlier {
 				continue
 			}
-			// A call is the tool's name and what it was passed.
+			// A call is the tool's name and what the agent says it is for,
+			// or what it was passed.
 			call := item.Tool
-			if v.Settings["inputs"] != "off" {
+			switch {
+			case v.Settings["inputs"] == "on":
 				call = cut(strings.TrimSpace(call+" "+item.Text), maxNote)
+			case item.Note != "":
+				call = cut(call+": "+item.Note, maxNote)
 			}
-			if item.Failed {
+			switch {
+			case item.Failed:
 				call += " · failed"
+			case !item.Done && v.State == chat.Running:
+				call += " · running"
 			}
 			steps = append(steps, line(call))
 		}
@@ -112,7 +119,10 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 		if v.Usage.InputTokens > 0 {
 			footer = append(footer, fmt.Sprintf("%d tokens in, %d out", v.Usage.InputTokens, v.Usage.OutputTokens))
 		}
-		elements = append(elements, map[string]any{"tag": "markdown", "content": strings.Join(footer, " · ")})
+		elements = append(elements, line(strings.Join(footer, " · ")))
+	}
+	if tail && v.State == chat.Running && v.Thinking {
+		elements = append(elements, line("Thinking…"))
 	}
 	if tail && v.State == chat.Running && v.Stop != "" && v.Settings["stop"] != "off" {
 		elements = append(elements, button("Stop", "default", map[string]any{"stop": v.Stop}))
@@ -131,9 +141,10 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 	// Left to itself, Lark writes the card's line in the list of chats from the
 	// first words in the card, which are a panel's title when it has a panel.
 	// Lark says there that a streaming card is being written. The line is one
-	// line, so the answer's line breaks become spaces.
+	// line, so the answer's line breaks become spaces. It is the end of the
+	// answer, which is what the run came to.
 	if !streams(v) {
-		config["summary"] = map[string]any{"content": cut(strings.Join(strings.Fields(cmp.Or(answer, v.Note)), " "), 120)}
+		config["summary"] = map[string]any{"content": cut(strings.Join(strings.Fields(cmp.Or(v.Last(), answer, v.Note)), " "), 120)}
 	}
 	var b strings.Builder
 	enc := json.NewEncoder(&b)
@@ -150,9 +161,10 @@ func button(label, kind string, value map[string]any) map[string]any {
 	}
 }
 
-// line returns a line of text that is not Markdown.
+// line returns a line of text that is not Markdown, in the small grey type
+// of what is said beside the answer.
 func line(text string) map[string]any {
-	return map[string]any{"tag": "div", "text": map[string]any{"tag": "plain_text", "content": text}}
+	return map[string]any{"tag": "div", "text": map[string]any{"tag": "plain_text", "content": text, "text_size": "notation", "text_color": "grey"}}
 }
 
 // panel returns a card element that opens and closes over others.

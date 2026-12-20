@@ -241,6 +241,9 @@ type line struct {
 	} `json:"usage"`
 	Event struct {
 		Type  string `json:"type"`
+		Block struct {
+			Type string `json:"type"`
+		} `json:"content_block"`
 		Delta struct {
 			Type string `json:"type"`
 			Text string `json:"text"`
@@ -288,6 +291,9 @@ func parse(b []byte) []agent.Event {
 		if l.Parent == "" && l.Event.Type == "content_block_delta" && l.Event.Delta.Type == "text_delta" {
 			return []agent.Event{{Kind: agent.Text, Text: l.Event.Delta.Text}}
 		}
+		if l.Parent == "" && l.Event.Type == "content_block_start" && l.Event.Block.Type == "thinking" {
+			return []agent.Event{{Kind: agent.Thinking}}
+		}
 	case "assistant":
 		// Text was already delivered by deltas, so only tool calls are read
 		// here.
@@ -297,7 +303,13 @@ func parse(b []byte) []agent.Event {
 		var evs []agent.Event
 		for _, c := range blocks(l.Message.Content) {
 			if c.Type == "tool_use" {
-				evs = append(evs, agent.Event{Kind: agent.ToolUse, Tool: c.Name, ToolID: c.ID, ToolInput: c.Input})
+				// Claude Code has the agent describe some calls, such as a
+				// command, for the person reading along.
+				var input struct {
+					Description string `json:"description"`
+				}
+				json.Unmarshal(c.Input, &input)
+				evs = append(evs, agent.Event{Kind: agent.ToolUse, Tool: c.Name, ToolID: c.ID, ToolInput: c.Input, ToolNote: input.Description})
 			}
 		}
 		return evs

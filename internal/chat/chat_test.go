@@ -9,6 +9,19 @@ func TestText(t *testing.T) {
 	}
 }
 
+func TestLast(t *testing.T) {
+	for want, items := range map[string][]Item{
+		"":       nil,
+		"a\n\nb": {{Text: "a"}, {Text: "b"}},
+		"c":      {{Text: "a"}, {Kind: Tool}, {Text: "b"}, {Kind: Tool}, {Text: "c"}},
+		"a":      {{Text: "a"}, {Kind: Tool}}, // nothing after the last call
+	} {
+		if got := (View{Items: items}).Last(); got != want {
+			t.Errorf("the end of %+v is %q, want %q", items, got, want)
+		}
+	}
+}
+
 func TestEmpty(t *testing.T) {
 	off := map[string]string{"steps": "off"}
 	for name, c := range map[string]struct {

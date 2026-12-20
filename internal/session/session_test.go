@@ -253,7 +253,8 @@ func (s *fakeSession) Send(m agent.Message) error {
 		s.events <- agent.Event{Kind: agent.Text, Text: "Found it."}
 		s.events <- agent.Event{Kind: agent.TurnEnd, Text: "Found it.", Answered: []string{m.ID}}
 	default:
-		s.events <- agent.Event{Kind: agent.ToolUse, ToolID: "t1", Tool: "Bash", ToolInput: []byte(`{"command":"ls"}`)}
+		s.events <- agent.Event{Kind: agent.Thinking}
+		s.events <- agent.Event{Kind: agent.ToolUse, ToolID: "t1", Tool: "Bash", ToolInput: []byte(`{"command":"ls"}`), ToolNote: "List the files"}
 		s.events <- agent.Event{Kind: agent.ToolResult, ToolID: "t1", Err: "failed"}
 		s.events <- agent.Event{Kind: agent.Text, Text: "h"}
 		s.events <- agent.Event{Kind: agent.Text, Text: "i"}
@@ -341,9 +342,9 @@ func TestAnswerAndWarmSession(t *testing.T) {
 	if v.Text() != "hi" || v.State != chat.Done || to != "m1" {
 		t.Errorf("reply 1 = %+v to %s", v, to)
 	}
-	want := chat.Item{Kind: chat.Tool, ID: "t1", Tool: "Bash", Text: `{"command":"ls"}`, Failed: true}
+	want := chat.Item{Kind: chat.Tool, ID: "t1", Tool: "Bash", Text: `{"command":"ls"}`, Note: "List the files", Done: true, Failed: true}
 	tools := of(v, chat.Tool)
-	if len(tools) != 1 || tools[0] != want {
+	if len(tools) != 1 || tools[0] != want || v.Thinking {
 		t.Errorf("tool calls = %+v", tools)
 	}
 	if v.Usage != (chat.Usage{InputTokens: 10, OutputTokens: 2}) || v.Took <= 0 {
