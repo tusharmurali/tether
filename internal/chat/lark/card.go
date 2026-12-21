@@ -56,13 +56,21 @@ func answer(v chat.View, text string) string {
 
 // card returns the Lark card that shows v, with answer in the place of the
 // answer. Streaming writes to that element by its ID.
-func card(v chat.View, answer string) string { return section(v, answer, true, true, false) }
+func card(im images, v chat.View, answer string) string {
+	return section(im, v, answer, true, true, false)
+}
+
+// images are the images a bot shows in place of Lark's icons, each by its
+// key. An empty one leaves Lark's icon.
+type images struct {
+	done, running, failed string
+}
 
 // section returns one of the cards of a reply that takes several. The first
 // has the head: what came before the answer. The last has the tail: how the
 // run ended, and the controls. A plain one shows the answer as it was
 // written, not as Markdown.
-func section(v chat.View, answer string, head, tail, plain bool) string {
+func section(im images, v chat.View, answer string, head, tail, plain bool) string {
 	tools := 0
 	for _, item := range v.Items {
 		if item.Kind == chat.Tool {
@@ -92,22 +100,22 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 			}
 			// How the call went is the icon before it: it returned, it has not
 			// yet, or it failed, as a call does that the run ended on.
-			icon, color := "error_filled", "red"
+			image, icon, color := im.failed, "error_filled", "red"
 			switch {
 			case item.Failed:
 			case item.Done:
-				icon, color = "succeed_filled", "green"
+				image, icon, color = im.done, "succeed_filled", "green"
 			case v.State == chat.Running:
-				icon, color = "loading_outlined", "grey"
+				image, icon, color = im.running, "loading_outlined", "grey"
 			}
-			steps = append(steps, marked(line(call), icon, color))
+			steps = append(steps, marked(line(call), image, icon, color))
 		}
 	}
 	var elements []map[string]any
 	count := plural(tools, "step")
 	if head && tools > 0 && v.Settings["steps"] != "off" {
 		if earlier > 0 {
-			steps = append([]map[string]any{marked(line(fmt.Sprint(earlier, " earlier")), "more_outlined", "grey")}, steps...)
+			steps = append([]map[string]any{marked(line(fmt.Sprint(earlier, " earlier")), "", "more_outlined", "grey")}, steps...)
 		}
 		// Collapsed steps close when the run ends, and the panel then says how
 		// long the run took.
@@ -140,7 +148,7 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 		elements = append(elements, line(strings.Join(footer, " · ")))
 	}
 	if tail && v.State == chat.Running && v.Thinking {
-		elements = append(elements, marked(line("Thinking…"), "loading_outlined", "grey"))
+		elements = append(elements, marked(line("Thinking…"), im.running, "loading_outlined", "grey"))
 	}
 	if tail && v.State == chat.Running && v.Stop != "" && v.Settings["stop"] != "off" {
 		elements = append(elements, button("Stop", "default", map[string]any{"stop": v.Stop}))
@@ -216,9 +224,13 @@ func line(text string) map[string]any {
 	return map[string]any{"tag": "div", "text": map[string]any{"tag": "plain_text", "content": text, "text_size": "notation", "text_color": "grey"}}
 }
 
-// marked returns l with an icon from Lark's library before its text.
-func marked(l map[string]any, icon, color string) map[string]any {
+// marked returns l with an icon before its text: the image with that key,
+// or without one the icon from Lark's library.
+func marked(l map[string]any, image, icon, color string) map[string]any {
 	l["icon"] = map[string]any{"tag": "standard_icon", "token": icon, "color": color}
+	if image != "" {
+		l["icon"] = map[string]any{"tag": "custom_icon", "img_key": image}
+	}
 	return l
 }
 
@@ -280,7 +292,7 @@ type reply struct {
 // was written.
 func (r *reply) Update(ctx context.Context, v chat.View) error {
 	parts := split(v.Text(), func(part string) bool {
-		return strings.Count(part, "\n") <= maxLines && len(card(v, answer(v, part))) <= maxCard
+		return strings.Count(part, "\n") <= maxLines && len(card(r.c.images, v, answer(v, part))) <= maxCard
 	})
 	if v.State == chat.Running {
 		parts = parts[len(parts)-1:]
@@ -292,13 +304,13 @@ func (r *reply) Update(ctx context.Context, v chat.View) error {
 	// in their answers alone.
 	final := v.State != chat.Running
 	if err := r.written(final, func(plain bool) error {
-		return r.show(ctx, final, streams(v), section(v, parts[0], true, last == 0, plain), section(v, "", true, last == 0, false), parts[0])
+		return r.show(ctx, final, streams(v), section(r.c.images, v, parts[0], true, last == 0, plain), section(r.c.images, v, "", true, last == 0, false), parts[0])
 	}); err != nil {
 		return err
 	}
 	for i, part := range parts[1:] {
 		if err := r.written(final, func(plain bool) error {
-			return r.send(section(v, part, false, i+1 == last, plain))
+			return r.send(section(r.c.images, v, part, false, i+1 == last, plain))
 		}); err != nil {
 			return err
 		}

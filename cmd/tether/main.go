@@ -84,7 +84,7 @@ func run(args []string) error {
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	bot, err := lark.New(ctx, lark.Options{AppID: cfg.Lark.AppID, AppSecret: secret, Domain: cfg.Lark.Domain}, log)
+	bot, err := lark.New(ctx, lark.Options{AppID: cfg.Lark.AppID, AppSecret: secret, Domain: cfg.Lark.Domain, Icons: lark.Icons(cfg.Lark.Icons)}, log)
 	if err != nil {
 		return err
 	}

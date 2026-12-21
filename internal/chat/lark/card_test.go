@@ -26,7 +26,7 @@ import (
 // elements returns what the card of a view shows.
 func elements(t *testing.T, v chat.View) (streaming bool, shown []string) {
 	t.Helper()
-	return parts(t, card(v, answer(v, v.Text())))
+	return parts(t, card(images{}, v, answer(v, v.Text())))
 }
 
 func parts(t *testing.T, content string) (streaming bool, shown []string) {
@@ -154,16 +154,34 @@ func TestCard(t *testing.T) {
 // said beside the answer, after an icon that says how it went.
 func TestStepIsPlainText(t *testing.T) {
 	v := chat.View{State: chat.Done, Items: []chat.Item{{Kind: chat.Tool, Tool: "mcp__tether__send_file", Done: true}, {Kind: chat.Text, Text: "Done"}}}
-	if c, want := card(v, "Done"), `{"icon":{"color":"green","tag":"standard_icon","token":"succeed_filled"},"tag":"div","text":{"content":"mcp__tether__send_file","tag":"plain_text","text_color":"grey","text_size":"notation"}}`; !strings.Contains(c, want) {
+	if c, want := card(images{}, v, "Done"), `{"icon":{"color":"green","tag":"standard_icon","token":"succeed_filled"},"tag":"div","text":{"content":"mcp__tether__send_file","tag":"plain_text","text_color":"grey","text_size":"notation"}}`; !strings.Contains(c, want) {
 		t.Errorf("no %s in the card: %s", want, c)
 	}
 }
 
 // The steps are beside the answer: their panel has a small grey title and
 // arrow, and a border around it.
+func TestStepIconIsTheBotsImage(t *testing.T) {
+	v := chat.View{State: chat.Running, Thinking: true, Items: []chat.Item{
+		{Kind: chat.Tool, Tool: "Bash", Done: true}, {Kind: chat.Tool, Tool: "Read", Failed: true}, {Kind: chat.Tool, Tool: "Grep"}}}
+	c := card(images{done: "img_done", running: "img_running", failed: "img_failed"}, v, "")
+	for _, key := range []string{"img_done", "img_failed"} {
+		if strings.Count(c, `{"img_key":"`+key+`","tag":"custom_icon"}`) != 1 {
+			t.Errorf("no step has the image %s: %s", key, c)
+		}
+	}
+	// The call that is running and the line that says the agent is thinking.
+	if strings.Count(c, `{"img_key":"img_running","tag":"custom_icon"}`) != 2 {
+		t.Errorf("the running image is not on two lines: %s", c)
+	}
+	if c := card(images{}, v, ""); strings.Contains(c, "custom_icon") {
+		t.Errorf("a bot with no images shows one: %s", c)
+	}
+}
+
 func TestStepsPanelIsSecondary(t *testing.T) {
 	v := chat.View{State: chat.Done, Items: []chat.Item{{Kind: chat.Tool, Tool: "Bash"}, {Kind: chat.Text, Text: "Done"}}}
-	c := card(v, "Done")
+	c := card(images{}, v, "Done")
 	for _, want := range []string{
 		`"title":{"content":"1 step","tag":"plain_text","text_color":"grey","text_size":"notation"}`,
 		`"icon":{"color":"grey","size":"16px 16px","tag":"standard_icon","token":"down-small-ccm_outlined"}`,
@@ -191,7 +209,7 @@ func TestCardSummaryIsTheAnswer(t *testing.T) {
 			Width   string `json:"width_mode"`
 		}
 	}
-	if err := json.Unmarshal([]byte(card(v, v.Text())), &c); err != nil || c.Config.Summary.Content != want || c.Config.Width != "fill" {
+	if err := json.Unmarshal([]byte(card(images{}, v, v.Text())), &c); err != nil || c.Config.Summary.Content != want || c.Config.Width != "fill" {
 		t.Errorf("the summary: %q, %v", c.Config.Summary.Content, err)
 	}
 }
@@ -453,17 +471,17 @@ func TestAnswerIsCutToWhatACardHolds(t *testing.T) {
 	// Quotes and line ends take two bytes each in a card.
 	v := chat.View{State: chat.Done, Items: []chat.Item{
 		{Text: strings.Repeat(`"<a>" & "b"`+"\n", 5_000)}}}
-	text, fits := v.Text(), func(part string) bool { return len(card(v, answer(v, part))) <= maxCard }
+	text, fits := v.Text(), func(part string) bool { return len(card(images{}, v, answer(v, part))) <= maxCard }
 	parts := split(text, fits)
 	if len(parts) < 3 || strings.Join(parts, "") != text {
 		t.Fatalf("%d parts of %d bytes", len(parts), len(strings.Join(parts, "")))
 	}
 	for i, part := range parts {
-		if c := card(v, answer(v, part)); len(c) > maxCard || !strings.HasSuffix(part, "\n") {
+		if c := card(images{}, v, answer(v, part)); len(c) > maxCard || !strings.HasSuffix(part, "\n") {
 			t.Errorf("part %d: a card of %d bytes, ending %q", i, len(c), part[len(part)-1:])
 		}
 	}
-	if c := card(v, parts[0]); strings.Contains(c, `\u003c`) || !json.Valid([]byte(c)) {
+	if c := card(images{}, v, parts[0]); strings.Contains(c, `\u003c`) || !json.Valid([]byte(c)) {
 		t.Errorf("the card: %.200s", c)
 	}
 }

@@ -44,6 +44,15 @@ type Lark struct {
 	AppID         string `toml:"app_id"`
 	AppSecretFile string `toml:"app_secret_file"`
 	Domain        string `toml:"domain"`
+	Icons         Icons  `toml:"icons"`
+}
+
+// Icons are the paths of images shown in place of Lark's icons on a reply's
+// steps: for a call that returned, one that has not yet, and one that failed.
+type Icons struct {
+	Done    string `toml:"done"`
+	Running string `toml:"running"`
+	Failed  string `toml:"failed"`
 }
 
 type Agent struct {
@@ -162,7 +171,7 @@ func Load(path string) (Config, error) {
 	if unknown := meta.Undecoded(); len(unknown) > 0 {
 		return c, fmt.Errorf("%s: unknown setting %q", path, unknown[0].String())
 	}
-	for _, p := range []*string{&c.Lark.AppSecretFile, &c.Agent.Dir, &c.State} {
+	for _, p := range []*string{&c.Lark.AppSecretFile, &c.Lark.Icons.Done, &c.Lark.Icons.Running, &c.Lark.Icons.Failed, &c.Agent.Dir, &c.State} {
 		if *p, err = expand(*p); err != nil {
 			return c, err
 		}

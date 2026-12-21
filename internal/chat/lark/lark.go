@@ -33,15 +33,23 @@ type Options struct {
 	AppID     string
 	AppSecret string
 	Domain    string // API base URL; empty means Feishu's
+	Icons     Icons
+}
+
+// Icons are the paths of images to show in place of Lark's icons on a
+// reply's steps. An empty one leaves Lark's icon.
+type Icons struct {
+	Done, Running, Failed string // a call returned, has not yet, failed
 }
 
 // Chat is a Lark bot.
 type Chat struct {
-	opts  Options
-	api   *sdk.Client
-	log   *slog.Logger
-	botID string // the bot's open_id, for spotting mentions of it
-	names names
+	opts   Options
+	api    *sdk.Client
+	log    *slog.Logger
+	botID  string // the bot's open_id, for spotting mentions of it
+	images images
+	names  names
 }
 
 // New prepares a connection and looks up the bot's own identity.
@@ -70,7 +78,37 @@ func New(ctx context.Context, opts Options, log *slog.Logger) (*Chat, error) {
 		return nil, fmt.Errorf("look up bot: code %d: %s", info.Code, info.Msg)
 	}
 	c.botID = info.Bot.OpenID
+	for _, icon := range []struct {
+		path string
+		key  *string
+	}{{opts.Icons.Done, &c.images.done}, {opts.Icons.Running, &c.images.running}, {opts.Icons.Failed, &c.images.failed}} {
+		if icon.path == "" {
+			continue
+		}
+		f, err := os.Open(icon.path)
+		if err != nil {
+			return nil, fmt.Errorf("icon: %w", err)
+		}
+		*icon.key, err = c.upload(ctx, f)
+		f.Close()
+		if err != nil {
+			return nil, fmt.Errorf("icon %s: %w", icon.path, err)
+		}
+	}
 	return c, nil
+}
+
+// upload gives Lark an image and returns the key Lark shows it by.
+func (c *Chat) upload(ctx context.Context, image io.Reader) (string, error) {
+	resp, err := c.api.Im.Image.Create(ctx, larkim.NewCreateImageReqBuilder().
+		Body(larkim.NewCreateImageReqBodyBuilder().ImageType("message").Image(image).Build()).Build())
+	if err != nil {
+		return "", err
+	}
+	if !resp.Success() {
+		return "", fmt.Errorf("upload image: code %d: %s", resp.Code, resp.Msg)
+	}
+	return str(resp.Data.ImageKey), nil
 }
 
 // Receive holds the long connection open and reconnects as needed.
@@ -148,15 +186,11 @@ func (c *Chat) Attach(ctx context.Context, to chat.Message, path string) error {
 		return err
 	}
 	if strings.HasPrefix(http.DetectContentType(head[:n]), "image/") {
-		resp, err := c.api.Im.Image.Create(ctx, larkim.NewCreateImageReqBuilder().
-			Body(larkim.NewCreateImageReqBodyBuilder().ImageType("message").Image(f).Build()).Build())
+		key, err := c.upload(ctx, f)
 		if err != nil {
 			return err
 		}
-		if !resp.Success() {
-			return fmt.Errorf("upload image: code %d: %s", resp.Code, resp.Msg)
-		}
-		content, _ := json.Marshal(map[string]string{"image_key": str(resp.Data.ImageKey)})
+		content, _ := json.Marshal(map[string]string{"image_key": key})
 		return c.post(ctx, to, "image", string(content))
 	}
 	resp, err := c.api.Im.File.Create(ctx, larkim.NewCreateFileReqBuilder().

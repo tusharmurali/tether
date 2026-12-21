@@ -79,6 +79,11 @@ app_id = "cli_xxx"
 app_secret_file = "~/.config/tether/secret"
 domain = "https://open.larksuite.com"   # Feishu by default
 
+[lark.icons]               # images shown in place of Lark's icons on a reply's steps; each is a path
+done = ""                  # a tool call that returned
+running = ""               # one that has not yet, and the line that says the agent is thinking
+failed = ""                # one that failed
+
 [agent]
 command = "claude"
 args = []                  # extra arguments, such as a permission mode
@@ -124,7 +129,7 @@ The settings `respond`, `bots`, `steps`, `notes`, `inputs`, `footer`, `streaming
 
 The answer is all that the agent writes, in the order it wrote it, so nothing that was shown moves. With `notes = "steps"` the answer is the last of what the agent writes: what it writes before a tool call is then a note on the way, which is the answer until more is written and is after that listed with the steps, where it was written, cut to 280 characters.
 
-The steps are in a bordered panel whose small grey title counts them and, once the run has ended, says how long it took. Each tool call is a line with the tool's name and what the agent says the call is for, where Claude Code has it say, or else the first thing the call was passed: `Bash: List the files`, `Read: /src/main.go`. An icon before the line says how the call went: a green tick once it has returned, a loading mark while it runs, and a red cross if it failed or the run ended on it. A long run lists its latest 10 tool calls. Everyone in the chat can read the steps; with `inputs = "on"` a line is the tool's name and what the agent passed it, as Claude Code reports it, cut to 80 characters: `Bash {"command":"ls"}`.
+The steps are in a bordered panel whose small grey title counts them and, once the run has ended, says how long it took. Each tool call is a line with the tool's name and what the agent says the call is for, where Claude Code has it say, or else the first thing the call was passed: `Bash: List the files`, `Read: /src/main.go`. An icon before the line says how the call went: a green tick once it has returned, a loading mark while it runs, and a red cross if it failed or the run ended on it. `[lark.icons]` names images of your own to show in their place; the bridge gives them to Lark when it starts. A long run lists its latest 10 tool calls. Everyone in the chat can read the steps; with `inputs = "on"` a line is the tool's name and what the agent passed it, as Claude Code reports it, cut to 80 characters: `Bash {"command":"ls"}`.
 
 A running reply says the agent is thinking from when it has the message until it writes or calls a tool, and again once its tool calls have returned. Claude Code does not report what it thinks.
 
