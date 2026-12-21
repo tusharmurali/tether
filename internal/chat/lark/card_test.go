@@ -112,7 +112,7 @@ func TestCard(t *testing.T) {
 		}},
 		"thinking": {chat.View{Stop: "chat", Thinking: true, Items: items[:1]}, false, []string{"markdown: Looking.", "div: (loading_outlined grey) Thinking…", "button: Stop"}},
 		"stopped in a step": {chat.View{State: chat.Stopped, Thinking: true, Items: items[3:4]}, false, []string{
-			"panel 1 step (open false): (ban_outlined grey) Grep", "markdown: Stopped."}},
+			"panel 1 step (open false): (error_filled red) Grep", "markdown: Stopped."}},
 		"under way, steps off": {chat.View{Settings: map[string]string{"steps": "off"}, Items: items}, false, []string{"markdown: Looking.\n\nTwo files."}},
 		"finished": {chat.View{State: chat.Done, Stop: "chat", Settings: on, Items: items[:2], Took: 83400 * time.Millisecond,
 			Usage: chat.Usage{InputTokens: 45200, OutputTokens: 310}}, false, []string{
@@ -150,8 +150,8 @@ func TestCard(t *testing.T) {
 // A step is text as it is, not Markdown, in the small grey type of what is
 // said beside the answer, after an icon that says how it went.
 func TestStepIsPlainText(t *testing.T) {
-	v := chat.View{State: chat.Done, Items: []chat.Item{{Kind: chat.Tool, Tool: "mcp__tether__send_file"}, {Kind: chat.Text, Text: "Done"}}}
-	if c, want := card(v, "Done"), `{"icon":{"color":"grey","tag":"standard_icon","token":"ban_outlined"},"tag":"div","text":{"content":"mcp__tether__send_file","tag":"plain_text","text_color":"grey","text_size":"notation"}}`; !strings.Contains(c, want) {
+	v := chat.View{State: chat.Done, Items: []chat.Item{{Kind: chat.Tool, Tool: "mcp__tether__send_file", Done: true}, {Kind: chat.Text, Text: "Done"}}}
+	if c, want := card(v, "Done"), `{"icon":{"color":"green","tag":"standard_icon","token":"succeed_filled"},"tag":"div","text":{"content":"mcp__tether__send_file","tag":"plain_text","text_color":"grey","text_size":"notation"}}`; !strings.Contains(c, want) {
 		t.Errorf("no %s in the card: %s", want, c)
 	}
 }

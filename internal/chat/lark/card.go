@@ -82,17 +82,15 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 			case item.Note != "":
 				call = cut(call+": "+strings.Join(strings.Fields(item.Note), " "), maxNote)
 			}
-			// How the call went is the icon before it: it returned, it failed,
-			// it has not returned yet, or the run ended before it did.
-			icon, color := "succeed_filled", "green"
+			// How the call went is the icon before it: it returned, it has not
+			// yet, or it failed, as a call does that the run ended on.
+			icon, color := "error_filled", "red"
 			switch {
 			case item.Failed:
-				icon, color = "error_filled", "red"
 			case item.Done:
+				icon, color = "succeed_filled", "green"
 			case v.State == chat.Running:
 				icon, color = "loading_outlined", "grey"
-			default:
-				icon, color = "ban_outlined", "grey"
 			}
 			steps = append(steps, marked(line(call), icon, color))
 		}
