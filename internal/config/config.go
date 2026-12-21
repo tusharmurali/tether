@@ -145,7 +145,7 @@ func Default() Config {
 	return Config{
 		Agent: Agent{Command: "claude", Dir: "~"},
 		Chat: Chat{Priority: "next", Ack: "Typing", Done: "DONE", UpdateInterval: 300 * time.Millisecond,
-			Settings: Settings{Respond: "mention", Bots: "ignore", Steps: "collapsed", Notes: "steps", Inputs: "off", Footer: "off", Streaming: "on", Stop: "button"}},
+			Settings: Settings{Respond: "mention", Bots: "ignore", Steps: "collapsed", Notes: "answer", Inputs: "off", Footer: "off", Streaming: "on", Stop: "button"}},
 		Session: Session{Idle: 30 * time.Minute, MaxWarm: 8},
 		Run:     Run{Drain: 5 * time.Minute},
 		State:   "~/.local/state/tether",

@@ -89,7 +89,7 @@ private = []               # paths each sender gets a copy of their own of
 respond = "mention"        # in groups: mention, always, never
 bots = "ignore"            # other bots' messages: ignore, mention
 steps = "collapsed"        # the tool calls: collapsed (closed when the run ends), open, off
-notes = "steps"            # what the agent wrote on the way to its answer: steps (listed with them), answer
+notes = "answer"           # what the agent wrote on the way to its answer: answer (part of it), steps (listed with them)
 inputs = "off"             # what the agent passed each tool call: off, on
 footer = "off"             # time and tokens used: off, on
 streaming = "on"           # Lark types the answer out: on, off
@@ -122,7 +122,7 @@ A job's prompt reaches Claude Code declared as a scheduled run, so the agent kno
 
 The settings `respond`, `bots`, `steps`, `notes`, `inputs`, `footer`, `streaming` and `stop` can be set for every chat in `[chat]`, for one chat in `[chats.<id>]`, and from a chat or a thread with `/set`.
 
-The answer is the last of what the agent writes. What it writes before a tool call is a note on the way: it is listed with the steps, where it was written, cut to 280 characters, and it is the answer until more is written. With `notes = "answer"` the answer is all that the agent writes.
+The answer is all that the agent writes, in the order it wrote it, so nothing that was shown moves. With `notes = "steps"` the answer is the last of what the agent writes: what it writes before a tool call is then a note on the way, which is the answer until more is written and is after that listed with the steps, where it was written, cut to 280 characters.
 
 The steps are in a bordered panel whose small grey title counts them and, once the run has ended, says how long it took. Each tool call is a line with the tool's name and what the agent says the call is for, where Claude Code has it say, or else the first thing the call was passed: `Bash: List the files`, `Read: /src/main.go`. An icon before the line says how the call went: a green tick once it has returned, a loading mark while it runs, and a red cross if it failed or the run ended on it. A long run lists its latest 10 tool calls. Everyone in the chat can read the steps; with `inputs = "on"` a line is the tool's name and what the agent passed it, as Claude Code reports it, cut to 80 characters: `Bash {"command":"ls"}`.
 
