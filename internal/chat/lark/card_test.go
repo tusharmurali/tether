@@ -40,11 +40,13 @@ func parts(t *testing.T, content string) (streaming bool, shown []string) {
 				Tag      string
 				Content  string
 				Text     struct{ Content string }
+				Icon     icon
 				Expanded bool
 				Header   struct{ Title struct{ Content string } }
 				Elements []struct {
 					Content string
 					Text    struct{ Content string }
+					Icon    icon
 				}
 				Columns []struct {
 					Elements []struct{ Text struct{ Content string } }
@@ -60,7 +62,7 @@ func parts(t *testing.T, content string) (streaming bool, shown []string) {
 		case "collapsible_panel":
 			var lines []string
 			for _, in := range e.Elements {
-				lines = append(lines, in.Content+in.Text.Content)
+				lines = append(lines, in.Icon.String()+in.Content+in.Text.Content)
 			}
 			shown = append(shown, fmt.Sprintf("panel %s (open %v): %s", e.Header.Title.Content, e.Expanded, strings.Join(lines, "\n")))
 		case "column_set":
@@ -68,10 +70,20 @@ func parts(t *testing.T, content string) (streaming bool, shown []string) {
 				shown = append(shown, "button: "+column.Elements[0].Text.Content)
 			}
 		default:
-			shown = append(shown, e.Tag+": "+e.Content+e.Text.Content)
+			shown = append(shown, e.Tag+": "+e.Icon.String()+e.Content+e.Text.Content)
 		}
 	}
 	return c.Config.Streaming, shown
+}
+
+// icon is the icon before a line of a card.
+type icon struct{ Token, Color string }
+
+func (i icon) String() string {
+	if i.Token == "" {
+		return ""
+	}
+	return "(" + i.Token + " " + i.Color + ") "
 }
 
 func TestCard(t *testing.T) {
@@ -92,24 +104,24 @@ func TestCard(t *testing.T) {
 		"nothing yet, not streaming": {chat.View{Stop: "chat"}, false, []string{"button: Stop"}},
 		"nothing yet, stop off":      {chat.View{Stop: "chat", Settings: map[string]string{"stop": "off"}}, false, nil},
 		"under way": {chat.View{Stop: "chat", Settings: on, Items: items}, true, []string{
-			"panel 3 steps (open true): Bash {\"command\":\"ls\"}\nRead {\"file_path\":\"" + strings.Repeat("a", 61) + "… · failed\nGrep {} · running",
+			"panel 3 steps (open true): (succeed_filled green) Bash {\"command\":\"ls\"}\n(error_filled red) Read {\"file_path\":\"" + strings.Repeat("a", 61) + "…\n(loading_outlined grey) Grep {}",
 			"markdown: Looking.\n\nTwo files.", "button: Stop",
 		}},
 		"under way, inputs off": {chat.View{Settings: map[string]string{"inputs": "off"}, Items: items}, false, []string{
-			"panel 3 steps (open true): Bash: List the files\nRead · failed\nGrep · running", "markdown: Looking.\n\nTwo files.",
+			"panel 3 steps (open true): (succeed_filled green) Bash: List the files\n(error_filled red) Read\n(loading_outlined grey) Grep", "markdown: Looking.\n\nTwo files.",
 		}},
-		"thinking": {chat.View{Stop: "chat", Thinking: true, Items: items[:1]}, false, []string{"markdown: Looking.", "div: Thinking…", "button: Stop"}},
+		"thinking": {chat.View{Stop: "chat", Thinking: true, Items: items[:1]}, false, []string{"markdown: Looking.", "div: (loading_outlined grey) Thinking…", "button: Stop"}},
 		"stopped in a step": {chat.View{State: chat.Stopped, Thinking: true, Items: items[3:4]}, false, []string{
-			"panel 1 step (open false): Grep", "markdown: Stopped."}},
+			"panel 1 step (open false): (ban_outlined grey) Grep", "markdown: Stopped."}},
 		"under way, steps off": {chat.View{Settings: map[string]string{"steps": "off"}, Items: items}, false, []string{"markdown: Looking.\n\nTwo files."}},
 		"finished": {chat.View{State: chat.Done, Stop: "chat", Settings: on, Items: items[:2], Took: 83400 * time.Millisecond,
 			Usage: chat.Usage{InputTokens: 45200, OutputTokens: 310}}, false, []string{
-			"panel 1 step · 1m23s (open true): Bash {\"command\":\"ls\"}",
+			"panel 1 step · 1m23s (open true): (succeed_filled green) Bash {\"command\":\"ls\"}",
 			"markdown: Looking.",
 			"div: 1m23s · 1 step · 45200 tokens in, 310 out",
 		}},
 		"finished, steps collapsed": {chat.View{State: chat.Done, Settings: map[string]string{"steps": "collapsed"}, Items: items[:2]}, false, []string{
-			"panel 1 step (open false): Bash: List the files", "markdown: Looking."}},
+			"panel 1 step (open false): (succeed_filled green) Bash: List the files", "markdown: Looking."}},
 		"finished, footer off":   {chat.View{State: chat.Done, Items: items[:1], Took: time.Second}, false, []string{"markdown: Looking."}},
 		"finished with no words": {chat.View{State: chat.Done}, false, []string{"markdown: Done."}},
 		"stopped":                {chat.View{State: chat.Stopped, Items: items[:1]}, false, []string{"markdown: Looking.\n\nStopped."}},
@@ -130,16 +142,16 @@ func TestCard(t *testing.T) {
 		long = append(long, chat.Item{Kind: chat.Tool, Tool: fmt.Sprint("T", i), Done: true})
 	}
 	_, got := elements(t, chat.View{Items: long})
-	if len(got) != 1 || !strings.HasPrefix(got[0], "panel 15 steps (open true): 5 earlier\nT5\n") || !strings.HasSuffix(got[0], "\nT14") {
+	if len(got) != 1 || !strings.HasPrefix(got[0], "panel 15 steps (open true): (more_outlined grey) 5 earlier\n(succeed_filled green) T5\n") || !strings.HasSuffix(got[0], "\n(succeed_filled green) T14") {
 		t.Errorf("a long run's steps = %q", got)
 	}
 }
 
 // A step is text as it is, not Markdown, in the small grey type of what is
-// said beside the answer.
+// said beside the answer, after an icon that says how it went.
 func TestStepIsPlainText(t *testing.T) {
 	v := chat.View{State: chat.Done, Items: []chat.Item{{Kind: chat.Tool, Tool: "mcp__tether__send_file"}, {Kind: chat.Text, Text: "Done"}}}
-	if c, want := card(v, "Done"), `{"tag":"div","text":{"content":"mcp__tether__send_file","tag":"plain_text","text_color":"grey","text_size":"notation"}}`; !strings.Contains(c, want) {
+	if c, want := card(v, "Done"), `{"icon":{"color":"grey","tag":"standard_icon","token":"ban_outlined"},"tag":"div","text":{"content":"mcp__tether__send_file","tag":"plain_text","text_color":"grey","text_size":"notation"}}`; !strings.Contains(c, want) {
 		t.Errorf("no %s in the card: %s", want, c)
 	}
 }
@@ -265,7 +277,7 @@ func TestReplyStreamsTheAnswer(t *testing.T) {
 	}
 	update(view(chat.Running, chat.Item{Text: "One"}))
 	expect("the same view")
-	tool := chat.Item{Kind: chat.Tool, Tool: "Bash"}
+	tool := chat.Item{Kind: chat.Tool, Tool: "Bash", Done: true}
 	update(view(chat.Running, chat.Item{Text: "One"}, tool))
 	expect("a step", whole)
 	update(view(chat.Running, chat.Item{Text: "One"}, tool, chat.Item{Text: "T"}))
@@ -306,7 +318,7 @@ func TestReplyStreamsTheAnswer(t *testing.T) {
 	}
 	card, _ := body["card"].(map[string]any)
 	data, _ := card["data"].(string)
-	if streaming, got := parts(t, data); streaming || !reflect.DeepEqual(got, []string{"panel 1 step (open true): Bash", "markdown: One\n\nTwo, three, four."}) {
+	if streaming, got := parts(t, data); streaming || !reflect.DeepEqual(got, []string{"panel 1 step (open true): (succeed_filled green) Bash", "markdown: One\n\nTwo, three, four."}) {
 		t.Errorf("the finished card: streaming %v, %q", streaming, got)
 	}
 	// The log says how long Lark took to post the card and to finish it.

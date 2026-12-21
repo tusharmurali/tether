@@ -82,20 +82,26 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 			case item.Note != "":
 				call = cut(call+": "+strings.Join(strings.Fields(item.Note), " "), maxNote)
 			}
+			// How the call went is the icon before it: it returned, it failed,
+			// it has not returned yet, or the run ended before it did.
+			icon, color := "succeed_filled", "green"
 			switch {
 			case item.Failed:
-				call += " · failed"
-			case !item.Done && v.State == chat.Running:
-				call += " · running"
+				icon, color = "error_filled", "red"
+			case item.Done:
+			case v.State == chat.Running:
+				icon, color = "loading_outlined", "grey"
+			default:
+				icon, color = "ban_outlined", "grey"
 			}
-			steps = append(steps, line(call))
+			steps = append(steps, marked(line(call), icon, color))
 		}
 	}
 	var elements []map[string]any
 	count := plural(tools, "step")
 	if head && tools > 0 && v.Settings["steps"] != "off" {
 		if earlier > 0 {
-			steps = append([]map[string]any{line(fmt.Sprint(earlier, " earlier"))}, steps...)
+			steps = append([]map[string]any{marked(line(fmt.Sprint(earlier, " earlier")), "more_outlined", "grey")}, steps...)
 		}
 		// Collapsed steps close when the run ends, and the panel then says how
 		// long the run took.
@@ -128,7 +134,7 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 		elements = append(elements, line(strings.Join(footer, " · ")))
 	}
 	if tail && v.State == chat.Running && v.Thinking {
-		elements = append(elements, line("Thinking…"))
+		elements = append(elements, marked(line("Thinking…"), "loading_outlined", "grey"))
 	}
 	if tail && v.State == chat.Running && v.Stop != "" && v.Settings["stop"] != "off" {
 		elements = append(elements, button("Stop", "default", map[string]any{"stop": v.Stop}))
@@ -178,6 +184,12 @@ func button(label, kind string, value map[string]any) map[string]any {
 // of what is said beside the answer.
 func line(text string) map[string]any {
 	return map[string]any{"tag": "div", "text": map[string]any{"tag": "plain_text", "content": text, "text_size": "notation", "text_color": "grey"}}
+}
+
+// marked returns l with an icon from Lark's library before its text.
+func marked(l map[string]any, icon, color string) map[string]any {
+	l["icon"] = map[string]any{"tag": "standard_icon", "token": icon, "color": color}
+	return l
 }
 
 // panel returns a card element that opens and closes over others.
