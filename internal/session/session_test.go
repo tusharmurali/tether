@@ -456,6 +456,22 @@ func TestReactionLastsAsLongAsTheWork(t *testing.T) {
 	}
 }
 
+func TestAnsweredMessageIsMarked(t *testing.T) {
+	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{Ack: "Typing", Done: "DONE"})
+	defer f.stop()
+
+	f.chat.in <- direct("m1", "long")
+	f.chat.reacted(t, 1)
+	f.chat.in <- direct("m2", "/stop")
+	f.chat.reply(t, 1)
+	f.chat.in <- direct("m3", "hello")
+	f.chat.reply(t, 2)
+	// A message whose run was stopped was not answered.
+	if got := f.chat.reacted(t, 5); !slices.Equal(got, []string{"+Typing m1", "-Typing m1", "+Typing m3", "-Typing m3", "+DONE m3"}) {
+		t.Errorf("reactions = %v", got)
+	}
+}
+
 // What the agent writes with nobody waiting is a turn too, and it ends when
 // the process is closed.
 func TestUnpromptedTurnEndsWithItsProcess(t *testing.T) {

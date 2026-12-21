@@ -7,7 +7,7 @@ It keeps one agent process running per conversation. A second message goes to a 
 ## What it does
 
 - One session per chat, and per thread in a chat with threads. A message sent while a run is going reaches the agent in the same run.
-- The message gets a reaction when it arrives. The reply card appears then too, while what the message refers to is looked up, and fills in as the agent works, with a Stop button while it runs. Each chat or thread chooses what it shows: the tool calls, a footer with the time and tokens used, and whether Lark types the answer out. The list of chats shows the end of the answer.
+- The message gets a reaction when it arrives, and another once it is answered, which is how its sender hears that the answer is there. The reply card appears when the message arrives too, while what the message refers to is looked up, and fills in as the agent works, with a Stop button while it runs. Each chat or thread chooses what it shows: the tool calls, a footer with the time and tokens used, and whether Lark types the answer out. The list of chats shows the end of the answer.
 - When the agent needs permission for a tool call, the person it is working for gets Allow and Deny buttons in the chat.
 - The agent can schedule jobs for itself: a reminder, a follow-up or a recurring check.
 - Access lists say who the bot answers. On Linux with bubblewrap, each sender can have private paths, so a sender's agent sees only that sender's logins.
@@ -96,6 +96,7 @@ streaming = "on"           # Lark types the answer out: on, off
 stop = "button"            # a Stop button on a running reply: button, off
 priority = "next"          # a message during a run: now, next, later
 ack = "Typing"             # reaction on a message while it is answered; "" for none
+done = "DONE"              # reaction on a message once it is answered, which tells its sender; "" for none
 update_interval = "300ms"  # least time between card updates
 
 [chats.oc_xxx]             # one chat's own settings

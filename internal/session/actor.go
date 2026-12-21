@@ -20,8 +20,9 @@ type sent struct {
 	req  request
 	at   time.Time
 	cold bool // a process was started for it
-	// clear takes off the reaction the message was given.
-	clear func()
+	// clear takes off the reaction the message was given, and marks the
+	// message as answered if it was.
+	clear func(answered bool)
 }
 
 // timing says where the time before a turn went, for the log: how long the
@@ -258,28 +259,37 @@ func (a *actor) send(ctx context.Context, req request, text string) {
 }
 
 // react marks a message as being worked on, without waiting for the chat. It
-// returns what takes the mark off, which does not wait either.
-func (a *actor) react(ctx context.Context, req request) (clear func()) {
-	emoji := a.m.cfg().Ack
-	if emoji == "" || req.Unasked {
-		return func() {}
+// returns what takes the mark off, and marks a message that was answered as
+// that, which does not wait either. A chat tells whoever wrote a message of a
+// reaction to it, so the second mark is how they hear that the answer is
+// there.
+func (a *actor) react(ctx context.Context, req request) (clear func(answered bool)) {
+	ack, done := a.m.cfg().Ack, a.m.cfg().Done
+	if req.Unasked {
+		return func(bool) {}
 	}
 	reacted := make(chan func(context.Context) error, 1)
 	go func() {
-		remove, err := a.m.chat.React(ctx, req.Msg.ID, emoji)
-		if err != nil {
-			a.m.log.Warn("react", "id", req.ID, "err", err)
+		var remove func(context.Context) error
+		if ack != "" {
+			var err error
+			if remove, err = a.m.chat.React(ctx, req.Msg.ID, ack); err != nil {
+				a.m.log.Warn("react", "id", req.ID, "err", err)
+			}
 		}
 		reacted <- remove
 	}()
-	return func() {
+	return func(answered bool) {
 		go func() {
-			remove := <-reacted
-			if remove == nil {
-				return
+			if remove := <-reacted; remove != nil {
+				if err := remove(ctx); err != nil {
+					a.m.log.Warn("remove reaction", "id", req.ID, "err", err)
+				}
 			}
-			if err := remove(ctx); err != nil {
-				a.m.log.Warn("remove reaction", "id", req.ID, "err", err)
+			if answered && done != "" {
+				if _, err := a.m.chat.React(ctx, req.Msg.ID, done); err != nil {
+					a.m.log.Warn("react", "id", req.ID, "err", err)
+				}
 			}
 		}()
 	}
@@ -354,8 +364,9 @@ func (a *actor) event(ctx context.Context, ev agent.Event) {
 			timing = append(timing, a.pending[0].timing()...)
 		}
 		a.m.log.Info("turn", timing...)
+		done := t.view.State == chat.Done
 		a.end()
-		a.answered(ctx, ev.Answered)
+		a.answered(ctx, ev.Answered, done)
 	}
 }
 
@@ -395,7 +406,7 @@ func (a *actor) close(ctx context.Context, state chat.State, why string) {
 	}
 	a.cool()
 	for _, p := range a.pending {
-		p.clear()
+		p.clear(false)
 		a.m.finish(p.req)
 	}
 	a.pending, a.stopping = nil, false
@@ -473,11 +484,11 @@ func (a *actor) end() {
 
 // answered drops the messages a finished turn answered. A turn that names none
 // answered every message sent so far.
-func (a *actor) answered(ctx context.Context, ids []string) {
+func (a *actor) answered(ctx context.Context, ids []string, done bool) {
 	var left []sent
 	for _, p := range a.pending {
 		if len(ids) == 0 || slices.Contains(ids, p.id) {
-			p.clear()
+			p.clear(done)
 			a.m.finish(p.req)
 		} else {
 			left = append(left, p)

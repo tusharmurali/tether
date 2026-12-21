@@ -180,6 +180,7 @@ func sessionConfig(cfg config.Config, toolsURL string) session.Config {
 		Dir:            cfg.Agent.Dir,
 		Priority:       agent.Priority(cfg.Chat.Priority),
 		Ack:            cfg.Chat.Ack,
+		Done:           cfg.Chat.Done,
 		UpdateInterval: cfg.Chat.UpdateInterval,
 		Idle:           cfg.Session.Idle,
 		MaxWarm:        cfg.Session.MaxWarm,
