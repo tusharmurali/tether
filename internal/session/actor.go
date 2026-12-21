@@ -323,12 +323,18 @@ func (a *actor) event(ctx context.Context, ev agent.Event) {
 		t.view.Items = append(t.view.Items, chat.Item{Kind: chat.Tool, ID: ev.ToolID, Tool: ev.Tool, Text: bounded(string(ev.ToolInput)), Note: ev.ToolNote})
 		a.show()
 	case agent.ToolResult:
+		// With every call returned, the agent is thinking again.
+		t.view.Thinking = true
 		for i := range t.view.Items {
-			if item := &t.view.Items[i]; item.Kind == chat.Tool && item.ID == ev.ToolID {
+			item := &t.view.Items[i]
+			if item.Kind == chat.Tool && item.ID == ev.ToolID {
 				item.Done, item.Failed = true, ev.Err != ""
-				a.show()
+			}
+			if item.Kind == chat.Tool && !item.Done {
+				t.view.Thinking = false
 			}
 		}
+		a.show()
 	case agent.TurnEnd:
 		if t.view.Text() == "" && ev.Text != "" {
 			t.write(ev.Text, true) // nothing of the answer arrived as it was written
@@ -428,6 +434,7 @@ func (a *actor) begin(ctx context.Context) *turn {
 		}
 		to := req.Msg
 		t.late, t.view.Stop, t.view.Settings = req.Unasked, a.scope, a.m.settings(to)
+		t.view.Thinking = true // until it writes or calls a tool
 		a.turn = t
 		a.m.posting.Go(func() { a.m.post(ctx, to, t.views) })
 	}

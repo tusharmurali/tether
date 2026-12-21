@@ -130,7 +130,8 @@ type View struct {
 	State State
 	Items []Item // what the agent has written and done so far, in order
 	Note  string // more to say that is not Markdown, such as why the run failed
-	// Thinking says the agent is thinking: it has yet to write or call a tool.
+	// Thinking says the agent is thinking: it has the message, or what its
+	// tool calls returned, and has yet to write or call a tool.
 	Thinking bool
 	// Stop, when set, has a running reply offer a stop control. Pressing it
 	// is received as a Message whose Stop holds this value.

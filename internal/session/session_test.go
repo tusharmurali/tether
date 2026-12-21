@@ -1432,3 +1432,14 @@ func TestReplyIsPostedBeforeTheAgentWrites(t *testing.T) {
 		t.Errorf("the reply before any output = %+v to %s", v, to)
 	}
 }
+
+// A reply says the agent is thinking from when it has the message.
+func TestReplySaysTheAgentIsThinking(t *testing.T) {
+	f := start(t, filepath.Join(t.TempDir(), "db"))
+	defer f.stop()
+
+	f.chat.in <- direct("m1", "wait")
+	if v, _ := f.chat.await(t, 1, func(v chat.View) bool { return v.Thinking }); v.State != chat.Running || len(v.Items) != 0 {
+		t.Errorf("the reply before the agent has written = %+v", v)
+	}
+}
