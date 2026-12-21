@@ -57,7 +57,7 @@ func TestDetailAndHistory(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprintf(w, `{"code":0,"data":{"items":[%s,%s]}}`,
-			item("om_b", "", "Ben", "text", `{"text":"newer"}`), item("om_a", "", "Ana", "text", `{"text":"older"}`))
+			item("om_b", "", "Ben", "text", `{"text":"newer"}`), item("om_new", "", "Ana", "merge_forward", "Merged and Forwarded Message"))
 	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
@@ -92,6 +92,12 @@ func TestDetailAndHistory(t *testing.T) {
 		t.Errorf("forwarded = %+v", f)
 	}
 
+	// A reply to a forwarded message quotes what that message carries.
+	if q := c.Detail(ctx, chat.Message{ID: "om_r", ReplyTo: "om_new", Direct: true}, dir).ReplyTo; q == nil ||
+		q.Sender != "Ana" || q.Text != "Ben: first\nCy: [1 attachment, which cannot be read]" {
+		t.Errorf("the forwarded message replied to = %+v", q)
+	}
+
 	// Names are looked up once.
 	c.Detail(ctx, chat.Message{ID: "om_new", ChatID: "oc_1", SenderID: "ou_1"}, dir)
 	if n := lookups.Load(); n != 1 {
@@ -102,9 +108,9 @@ func TestDetailAndHistory(t *testing.T) {
 		t.Errorf("a bot's direct message = %+v", d)
 	}
 
-	// History comes back oldest first.
+	// History comes back oldest first, a forwarded message as what it carries.
 	h, err := c.History(ctx, "oc_1", "omt_1", 2)
-	if err != nil || len(h) != 2 || h[0].Text != "older" || h[0].Sender != "Ana" || h[1].Text != "newer" || h[0].At.IsZero() {
+	if err != nil || len(h) != 2 || h[0].Text != "Ben: first\nCy: [1 attachment, which cannot be read]" || h[0].Sender != "Ana" || h[1].Text != "newer" || h[0].At.IsZero() {
 		t.Errorf("history = %+v, %v", h, err)
 	}
 }

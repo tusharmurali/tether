@@ -95,6 +95,7 @@ func (c *Chat) Detail(ctx context.Context, m chat.Message, dir string) chat.Deta
 				return err
 			}
 			q, files := c.quote(items[0])
+			q.Text += lines(c.carried(items))
 			q.Files, err = c.save(ctx, m.ReplyTo, files, dir)
 			d.ReplyTo = &q
 			return err
@@ -103,17 +104,7 @@ func (c *Chat) Detail(ctx context.Context, m chat.Message, dir string) chat.Deta
 	if m.Forwarded {
 		try("forwarded messages", func() error {
 			items, err := c.fetch(ctx, m.ID)
-			for _, item := range items {
-				if str(item.UpperMessageId) == "" {
-					continue // the message that carries the rest
-				}
-				// Lark does not give out a forwarded message's attachments.
-				q, files := c.quote(item)
-				if len(files) > 0 {
-					q.Text = strings.TrimSpace(q.Text + " [" + plural(len(files), "attachment") + ", which cannot be read]")
-				}
-				d.Forwarded = append(d.Forwarded, q)
-			}
+			d.Forwarded = c.carried(items)
 			return err
 		})
 	}
@@ -137,6 +128,13 @@ func (c *Chat) History(ctx context.Context, chatID, threadID string, n int) ([]c
 	var quotes []chat.Quote
 	for _, item := range resp.Data.Items {
 		q, _ := c.quote(item)
+		if str(item.MsgType) == "merge_forward" {
+			items, err := c.fetch(ctx, str(item.MessageId))
+			if err != nil {
+				return nil, err
+			}
+			q.Text = lines(c.carried(items))
+		}
 		quotes = append(quotes, q)
 	}
 	slices.Reverse(quotes)
@@ -157,6 +155,34 @@ func (c *Chat) fetch(ctx context.Context, id string) ([]*larkim.Message, error) 
 		return nil, fmt.Errorf("get message: code %d: %s", resp.Code, resp.Msg)
 	}
 	return resp.Data.Items, nil
+}
+
+// carried converts the messages a forwarded message carries, which Lark
+// returns after it.
+func (c *Chat) carried(items []*larkim.Message) []chat.Quote {
+	var quotes []chat.Quote
+	for _, item := range items {
+		if str(item.UpperMessageId) == "" {
+			continue // the message that carries the rest
+		}
+		// Lark does not give out a forwarded message's attachments.
+		q, files := c.quote(item)
+		if len(files) > 0 {
+			q.Text = strings.TrimSpace(q.Text + " [" + plural(len(files), "attachment") + ", which cannot be read]")
+		}
+		quotes = append(quotes, q)
+	}
+	return quotes
+}
+
+// lines writes messages one to a line, each after its sender, as the text of
+// the message that forwards them.
+func lines(quotes []chat.Quote) string {
+	var b strings.Builder
+	for _, q := range quotes {
+		b.WriteString(q.Sender + ": " + q.Text + "\n")
+	}
+	return strings.TrimSpace(b.String())
 }
 
 // quote converts a message read back from Lark. Its attachments are

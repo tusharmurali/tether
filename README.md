@@ -12,7 +12,7 @@ It keeps one agent process running per conversation. A second message goes to a 
 - The agent can schedule jobs for itself: a reminder, a follow-up or a recurring check.
 - Access lists say who the bot answers. On Linux with bubblewrap, each sender can have private paths, so a sender's agent sees only that sender's logins.
 - Idle processes are closed and resumed on the next message. A run whose process dies is reported, and `[run]` can set time limits that stop a stuck one. A message that arrives during a restart is answered after it.
-- Images, files, audio and video sent to the bot are saved for the agent to open. A message that replies to another, or forwards others, reaches the agent with what it refers to, and with who sent it and in which chat. A message replied to is quoted once in a session, since every message in a thread replies to its first.
+- Images, files, audio and video sent to the bot are saved for the agent to open. A message that replies to another, or forwards others, reaches the agent with what it refers to, and with who sent it and in which chat. A forwarded message that is replied to, or read with `read_messages`, is shown as the messages it carries. A message replied to is quoted once in a session, since every message in a thread replies to its first.
 - The agent can post a file or an image from disk in the chat.
 - A long answer continues across several cards. While it is being written, its card shows the latest card's worth.
 - It works with a Claude subscription login or `ANTHROPIC_API_KEY`, because it runs the `claude` command as you would.
