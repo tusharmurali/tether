@@ -113,7 +113,13 @@ func section(im images, v chat.View, answer string, head, tail, plain bool) stri
 	}
 	var elements []map[string]any
 	count := plural(tools, "step")
+	// That the agent is thinking is the last line of the steps, where what it
+	// is doing is said, or a line of its own when there are none.
+	thinking := tail && v.State == chat.Running && v.Thinking
 	if head && tools > 0 && v.Settings["steps"] != "off" {
+		if thinking {
+			steps, thinking = append(steps, marked(line("Thinking…"), im.running, "loading_outlined", "grey")), false
+		}
 		if earlier > 0 {
 			steps = append([]map[string]any{marked(line(fmt.Sprint(earlier, " earlier")), "", "more_outlined", "grey")}, steps...)
 		}
@@ -147,7 +153,7 @@ func section(im images, v chat.View, answer string, head, tail, plain bool) stri
 		}
 		elements = append(elements, line(strings.Join(footer, " · ")))
 	}
-	if tail && v.State == chat.Running && v.Thinking {
+	if thinking {
 		elements = append(elements, marked(line("Thinking…"), im.running, "loading_outlined", "grey"))
 	}
 	if tail && v.State == chat.Running && v.Stop != "" && v.Settings["stop"] != "off" {
@@ -234,10 +240,12 @@ func marked(l map[string]any, image, icon, color string) map[string]any {
 	return l
 }
 
-// panel returns a card element that opens and closes over others.
+// panel returns a card element that opens and closes over others. Lark
+// knows it by its ID as the card changes, and so leaves it as the reader has
+// it, open or closed.
 func panel(title string, open bool, elements ...map[string]any) map[string]any {
 	return map[string]any{
-		"tag": "collapsible_panel", "expanded": open,
+		"tag": "collapsible_panel", "element_id": "steps", "expanded": open,
 		"header": map[string]any{
 			"title":               map[string]any{"tag": "plain_text", "content": title, "text_size": "notation", "text_color": "grey"},
 			"vertical_align":      "center",

@@ -114,6 +114,10 @@ func TestCard(t *testing.T) {
 			"panel 3 steps (open true): (succeed_filled green) Bash: List the files\n(error_filled red) Read\n(loading_outlined grey) Grep", "markdown: Looking.\n\nTwo files.",
 		}},
 		"thinking": {chat.View{Stop: "chat", Thinking: true, Items: items[:1]}, false, []string{"markdown: Looking.", "div: (loading_outlined grey) Thinking…", "button: Stop"}},
+		"thinking after a step": {chat.View{Stop: "chat", Thinking: true, Settings: map[string]string{"notes": "answer"}, Items: items[:2]}, false, []string{
+			"panel 1 step (open true): (succeed_filled green) Bash: List the files\n(loading_outlined grey) Thinking…", "markdown: Looking.", "button: Stop"}},
+		"thinking after a step, steps off": {chat.View{Thinking: true, Settings: map[string]string{"steps": "off"}, Items: items[:2]}, false, []string{
+			"markdown: Looking.", "div: (loading_outlined grey) Thinking…"}},
 		"stopped in a step": {chat.View{State: chat.Stopped, Thinking: true, Items: items[3:4]}, false, []string{
 			"panel 1 step (open false): (error_filled red) Grep", "markdown: Stopped."}},
 		"under way, steps off": {chat.View{Settings: map[string]string{"steps": "off"}, Items: items}, false, []string{"markdown: Two files."}},
@@ -176,6 +180,15 @@ func TestStepIconIsTheBotsImage(t *testing.T) {
 	}
 	if c := card(images{}, v, ""); strings.Contains(c, "custom_icon") {
 		t.Errorf("a bot with no images shows one: %s", c)
+	}
+}
+
+// A reader who closes the steps keeps them closed as the run goes on: the
+// panel has an ID, by which Lark knows it in each card it is sent.
+func TestStepsPanelHasAnID(t *testing.T) {
+	v := chat.View{State: chat.Running, Items: []chat.Item{{Kind: chat.Tool, Tool: "Bash"}}}
+	if c := card(images{}, v, ""); !strings.Contains(c, `"element_id":"steps"`) {
+		t.Errorf("the panel has no ID: %s", c)
 	}
 }
 
