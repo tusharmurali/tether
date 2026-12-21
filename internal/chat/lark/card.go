@@ -23,7 +23,8 @@ const (
 	maxCard  = 30_000 // bytes of the card as it is sent
 	maxLines = 1_000  // of an answer
 	maxSteps = 10     // tool calls listed
-	maxNote  = 80     // characters of a line in the steps
+	maxNote  = 80     // characters of a tool call's line in the steps
+	maxSaid  = 280    // characters of a note's line in the steps
 )
 
 // streams reports whether Lark is to type v's answer out as it is written.
@@ -68,7 +69,11 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 	// The latest tool calls are listed.
 	earlier, called := max(tools-maxSteps, 0), 0
 	var steps []map[string]any
-	for _, item := range v.Items {
+	for i, item := range v.Items {
+		// A note is listed where the agent wrote it, between the tool calls.
+		if item.Kind == chat.Text && i < v.Notes() && item.Text != "" && called >= earlier {
+			steps = append(steps, line(cut(strings.Join(strings.Fields(item.Text), " "), maxSaid)))
+		}
 		if item.Kind == chat.Tool {
 			if called++; called <= earlier {
 				continue

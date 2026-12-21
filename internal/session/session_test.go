@@ -361,9 +361,9 @@ func TestAnswerAndWarmSession(t *testing.T) {
 	if v, to := f.chat.reply(t, 2); v.Text() != "hi" || to != "m2" {
 		t.Errorf("reply 2 = %+v to %s", v, to)
 	}
-	// What the agent writes before a step is part of the answer.
+	// What the agent writes before a step is a note on the way to the answer.
 	f.chat.in <- direct("m3", "look")
-	if v, _ := f.chat.reply(t, 3); v.Text() != "Looking.\n\nFound it." || len(of(v, chat.Text)) != 2 {
+	if v, _ := f.chat.reply(t, 3); v.Text() != "Found it." || len(of(v, chat.Text)) != 2 {
 		t.Errorf("reply 3 = %q of %+v", v.Text(), v.Items)
 	}
 	if n := len(f.agent.started()); n != 1 {
@@ -964,7 +964,7 @@ func TestSetChangesWhatARunShows(t *testing.T) {
 	if v := say("6", "t", "hello"); v.Settings["inputs"] != "on" || v.Settings["steps"] != "off" {
 		t.Errorf("a thread's own value: %+v", v)
 	}
-	if v := say("7", "", "/set"); v.Text() != "bots: ignore\nfooter: \ninputs: \nrespond: mention\nsteps: off\nstop: \nstreaming:" {
+	if v := say("7", "", "/set"); v.Text() != "bots: ignore\nfooter: \ninputs: \nnotes: \nrespond: mention\nsteps: off\nstop: \nstreaming:" {
 		t.Errorf("list: %q", v.Text())
 	}
 	if v := say("8", "", "/set steps loud"); !strings.HasPrefix(v.Text(), "Usage: /set") {

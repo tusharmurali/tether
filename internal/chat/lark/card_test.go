@@ -104,16 +104,19 @@ func TestCard(t *testing.T) {
 		"nothing yet, not streaming": {chat.View{Stop: "chat"}, false, []string{"button: Stop"}},
 		"nothing yet, stop off":      {chat.View{Stop: "chat", Settings: map[string]string{"stop": "off"}}, false, nil},
 		"under way": {chat.View{Stop: "chat", Settings: on, Items: items}, true, []string{
-			"panel 3 steps (open true): (succeed_filled green) Bash {\"command\":\"ls\"}\n(error_filled red) Read {\"file_path\":\"" + strings.Repeat("a", 61) + "…\n(loading_outlined grey) Grep {}",
-			"markdown: Looking.\n\nTwo files.", "button: Stop",
+			"panel 3 steps (open true): Looking.\n(succeed_filled green) Bash {\"command\":\"ls\"}\n(error_filled red) Read {\"file_path\":\"" + strings.Repeat("a", 61) + "…\n(loading_outlined grey) Grep {}",
+			"markdown: Two files.", "button: Stop",
 		}},
 		"under way, inputs off": {chat.View{Settings: map[string]string{"inputs": "off"}, Items: items}, false, []string{
+			"panel 3 steps (open true): Looking.\n(succeed_filled green) Bash: List the files\n(error_filled red) Read\n(loading_outlined grey) Grep", "markdown: Two files.",
+		}},
+		"under way, notes in the answer": {chat.View{Settings: map[string]string{"notes": "answer"}, Items: items}, false, []string{
 			"panel 3 steps (open true): (succeed_filled green) Bash: List the files\n(error_filled red) Read\n(loading_outlined grey) Grep", "markdown: Looking.\n\nTwo files.",
 		}},
 		"thinking": {chat.View{Stop: "chat", Thinking: true, Items: items[:1]}, false, []string{"markdown: Looking.", "div: (loading_outlined grey) Thinking…", "button: Stop"}},
 		"stopped in a step": {chat.View{State: chat.Stopped, Thinking: true, Items: items[3:4]}, false, []string{
 			"panel 1 step (open false): (error_filled red) Grep", "markdown: Stopped."}},
-		"under way, steps off": {chat.View{Settings: map[string]string{"steps": "off"}, Items: items}, false, []string{"markdown: Looking.\n\nTwo files."}},
+		"under way, steps off": {chat.View{Settings: map[string]string{"steps": "off"}, Items: items}, false, []string{"markdown: Two files."}},
 		"finished": {chat.View{State: chat.Done, Stop: "chat", Settings: on, Items: items[:2], Took: 83400 * time.Millisecond,
 			Usage: chat.Usage{InputTokens: 45200, OutputTokens: 310}}, false, []string{
 			"panel 1 step · 1m23s (open true): (succeed_filled green) Bash {\"command\":\"ls\"}",
@@ -281,9 +284,10 @@ func TestReplyStreamsTheAnswer(t *testing.T) {
 	update(view(chat.Running, chat.Item{Text: "One"}, tool))
 	expect("a step", whole)
 	update(view(chat.Running, chat.Item{Text: "One"}, tool, chat.Item{Text: "T"}))
-	expect("the answer after a step", written)
+	// What was the answer is now a note among the steps.
+	expect("the answer after a step", whole)
 	update(view(chat.Running, chat.Item{Text: "One"}, tool, chat.Item{Text: "Two"}))
-	if body := expect("more of the answer after a step", written); body["content"] != "One\n\nTwo" || body["sequence"] != 4.0 {
+	if body := expect("more of the answer after a step", written); body["content"] != "Two" || body["sequence"] != 4.0 {
 		t.Errorf("written: %v", body)
 	}
 	// Once Lark has ended the card's streaming, the whole card is sent.
@@ -318,7 +322,7 @@ func TestReplyStreamsTheAnswer(t *testing.T) {
 	}
 	card, _ := body["card"].(map[string]any)
 	data, _ := card["data"].(string)
-	if streaming, got := parts(t, data); streaming || !reflect.DeepEqual(got, []string{"panel 1 step (open true): (succeed_filled green) Bash", "markdown: One\n\nTwo, three, four."}) {
+	if streaming, got := parts(t, data); streaming || !reflect.DeepEqual(got, []string{"panel 1 step (open true): One\n(succeed_filled green) Bash", "markdown: Two, three, four."}) {
 		t.Errorf("the finished card: streaming %v, %q", streaming, got)
 	}
 	// The log says how long Lark took to post the card and to finish it.
