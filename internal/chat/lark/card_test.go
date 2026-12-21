@@ -179,7 +179,10 @@ func TestStepsPanelIsSecondary(t *testing.T) {
 // of plain text: not a panel's title, and not what the agent wrote before
 // its last tool call.
 func TestCardSummaryIsTheAnswer(t *testing.T) {
-	said, want := "**Done.**\n\n- `one`\n- "+strings.Repeat("x", 120), "Done. - one - "+strings.Repeat("x", 106)+"…"
+	// A mention is a tag, which the line cannot show; a name with an
+	// underscore is not Markdown.
+	said := "<at user_id=\"ou_1\"></at> **Done** with `user_id`:\n\n- [one](https://x.test)\n- snake_case " + strings.Repeat("x", 120)
+	want := "Done with user_id: one snake_case " + strings.Repeat("x", 86) + "…"
 	v := chat.View{State: chat.Done, Settings: map[string]string{"steps": "collapsed"}, Items: []chat.Item{
 		{Kind: chat.Text, Text: "Looking."}, {Kind: chat.Tool, Tool: "Bash"}, {Kind: chat.Text, Text: said}}}
 	var c struct {

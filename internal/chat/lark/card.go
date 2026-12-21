@@ -5,13 +5,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	larkcardkit "github.com/larksuite/oapi-sdk-go/v3/service/cardkit/v1"
+
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/text"
 
 	"github.com/tusharmurali/tether/internal/chat"
 )
@@ -158,11 +161,10 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 	// Left to itself, Lark writes the card's line in the list of chats from the
 	// first words in the card, which are a panel's title when it has a panel.
 	// Lark says there that a streaming card is being written. The line is one
-	// line of plain text, so the answer's line breaks become spaces and its
-	// Markdown marks go. It is the end of the answer, which is what the run
-	// came to.
+	// line of plain text, so it is the answer's text without its Markdown and
+	// on one line. It is the end of the answer, which is what the run came to.
 	if !streams(v) {
-		said := marks.ReplaceAllString(cmp.Or(v.Last(), answer), "")
+		said := words(cmp.Or(v.Last(), answer))
 		config["summary"] = map[string]any{"content": cut(strings.Join(strings.Fields(cmp.Or(said, v.Note)), " "), 120)}
 	}
 	var b strings.Builder
@@ -172,8 +174,33 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
-// marks are the characters Markdown marks text with.
-var marks = regexp.MustCompile("[*_`#>\\[\\]()~]")
+// words returns the text of a piece of Markdown: what a reader of it
+// rendered would read, without its marks and its tags.
+func words(markdown string) string {
+	source := []byte(markdown)
+	var b strings.Builder
+	ast.Walk(goldmark.DefaultParser().Parse(text.NewReader(source)), func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		switch n := n.(type) {
+		case *ast.Text:
+			if entering {
+				b.Write(n.Value(source))
+				if n.SoftLineBreak() || n.HardLineBreak() {
+					b.WriteByte('\n')
+				}
+			}
+		case *ast.FencedCodeBlock, *ast.CodeBlock:
+			if entering {
+				b.Write(n.Lines().Value(source))
+			}
+		default:
+			if !entering && n.Type() == ast.TypeBlock {
+				b.WriteByte('\n')
+			}
+		}
+		return ast.WalkContinue, nil
+	})
+	return b.String()
+}
 
 // button returns a card element whose press is sent to the bridge with value.
 func button(label, kind string, value map[string]any) map[string]any {
