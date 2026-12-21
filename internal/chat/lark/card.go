@@ -80,7 +80,7 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 			case v.Settings["inputs"] == "on":
 				call = cut(strings.TrimSpace(call+" "+item.Text), maxNote)
 			case item.Note != "":
-				call = cut(call+": "+item.Note, maxNote)
+				call = cut(call+": "+strings.Join(strings.Fields(item.Note), " "), maxNote)
 			}
 			switch {
 			case item.Failed:
@@ -97,8 +97,13 @@ func section(v chat.View, answer string, head, tail, plain bool) string {
 		if earlier > 0 {
 			steps = append([]map[string]any{line(fmt.Sprint(earlier, " earlier"))}, steps...)
 		}
-		// Collapsed steps close when the run ends.
-		elements = append(elements, panel(count, v.Settings["steps"] == "open" || v.State == chat.Running, steps...))
+		// Collapsed steps close when the run ends, and the panel then says how
+		// long the run took.
+		title := count
+		if v.State != chat.Running && v.Took > 0 {
+			title += " · " + v.Took.Round(time.Second).String()
+		}
+		elements = append(elements, panel(title, v.Settings["steps"] == "open" || v.State == chat.Running, steps...))
 	}
 	if plain && answer != "" {
 		elements = append(elements, map[string]any{"tag": "div", "text": map[string]any{"tag": "plain_text", "content": answer}})
@@ -180,12 +185,16 @@ func panel(title string, open bool, elements ...map[string]any) map[string]any {
 	return map[string]any{
 		"tag": "collapsible_panel", "expanded": open,
 		"header": map[string]any{
-			"title":               map[string]any{"tag": "plain_text", "content": title},
-			"icon":                map[string]any{"tag": "standard_icon", "token": "down-small-ccm_outlined"},
+			"title":               map[string]any{"tag": "plain_text", "content": title, "text_size": "notation", "text_color": "grey"},
+			"vertical_align":      "center",
+			"icon":                map[string]any{"tag": "standard_icon", "token": "down-small-ccm_outlined", "color": "grey", "size": "16px 16px"},
 			"icon_position":       "right",
 			"icon_expanded_angle": -180,
 		},
-		"elements": elements,
+		"border":           map[string]any{"color": "grey", "corner_radius": "5px"},
+		"vertical_spacing": "4px",
+		"padding":          "8px 8px 8px 8px",
+		"elements":         elements,
 	}
 }
 

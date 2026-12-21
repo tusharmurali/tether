@@ -104,7 +104,7 @@ func TestCard(t *testing.T) {
 		"under way, steps off": {chat.View{Settings: map[string]string{"steps": "off"}, Items: items}, false, []string{"markdown: Looking.\n\nTwo files."}},
 		"finished": {chat.View{State: chat.Done, Stop: "chat", Settings: on, Items: items[:2], Took: 83400 * time.Millisecond,
 			Usage: chat.Usage{InputTokens: 45200, OutputTokens: 310}}, false, []string{
-			"panel 1 step (open true): Bash {\"command\":\"ls\"}",
+			"panel 1 step · 1m23s (open true): Bash {\"command\":\"ls\"}",
 			"markdown: Looking.",
 			"div: 1m23s · 1 step · 45200 tokens in, 310 out",
 		}},
@@ -141,6 +141,22 @@ func TestStepIsPlainText(t *testing.T) {
 	v := chat.View{State: chat.Done, Items: []chat.Item{{Kind: chat.Tool, Tool: "mcp__tether__send_file"}, {Kind: chat.Text, Text: "Done"}}}
 	if c, want := card(v, "Done"), `{"tag":"div","text":{"content":"mcp__tether__send_file","tag":"plain_text","text_color":"grey","text_size":"notation"}}`; !strings.Contains(c, want) {
 		t.Errorf("no %s in the card: %s", want, c)
+	}
+}
+
+// The steps are beside the answer: their panel has a small grey title and
+// arrow, and a border around it.
+func TestStepsPanelIsSecondary(t *testing.T) {
+	v := chat.View{State: chat.Done, Items: []chat.Item{{Kind: chat.Tool, Tool: "Bash"}, {Kind: chat.Text, Text: "Done"}}}
+	c := card(v, "Done")
+	for _, want := range []string{
+		`"title":{"content":"1 step","tag":"plain_text","text_color":"grey","text_size":"notation"}`,
+		`"icon":{"color":"grey","size":"16px 16px","tag":"standard_icon","token":"down-small-ccm_outlined"}`,
+		`"border":{"color":"grey","corner_radius":"5px"}`, `"padding":"8px 8px 8px 8px"`, `"vertical_spacing":"4px"`, `"vertical_align":"center"`,
+	} {
+		if !strings.Contains(c, want) {
+			t.Errorf("no %s in the card: %s", want, c)
+		}
 	}
 }
 

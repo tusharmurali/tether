@@ -122,7 +122,7 @@ The settings `respond`, `bots`, `steps`, `inputs`, `footer`, `streaming` and `st
 
 The answer is all that the agent writes.
 
-The steps are in a panel whose title counts them. Each tool call is a line with the tool's name and what the agent says the call is for, where Claude Code has it say: `Bash: List the files`. A call that has not returned says it is running, and one that failed says so. A long run lists its latest 10 tool calls. Everyone in the chat can read the steps; with `inputs = "on"` a line is the tool's name and what the agent passed it, as Claude Code reports it, cut to 80 characters: `Bash {"command":"ls"}`.
+The steps are in a bordered panel whose small grey title counts them and, once the run has ended, says how long it took. Each tool call is a line with the tool's name and what the agent says the call is for, where Claude Code has it say, or else the first thing the call was passed: `Bash: List the files`, `Read: /src/main.go`. A call that has not returned says it is running, and one that failed says so. A long run lists its latest 10 tool calls. Everyone in the chat can read the steps; with `inputs = "on"` a line is the tool's name and what the agent passed it, as Claude Code reports it, cut to 80 characters: `Bash {"command":"ls"}`.
 
 While the agent thinks, a running reply says so. Claude Code does not report what it thinks.
 

@@ -4,6 +4,7 @@ package claude
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -273,6 +274,26 @@ func blocks(raw json.RawMessage) []block {
 	return bs
 }
 
+// note returns what a tool call is for. Claude Code has the agent describe
+// some calls, such as a command, for the person reading along. A call with
+// no description is known by the first thing it was passed: the file it
+// reads, the pattern it searches for.
+func note(input json.RawMessage) string {
+	var described struct {
+		Description string `json:"description"`
+	}
+	json.Unmarshal(input, &described)
+	if described.Description != "" {
+		return described.Description
+	}
+	dec := json.NewDecoder(bytes.NewReader(input))
+	dec.Token() // the opening brace
+	dec.Token() // the first field's name
+	var first string
+	dec.Decode(&first)
+	return first
+}
+
 // parse turns one output line into its events. Lines the bridge has no use
 // for have none.
 func parse(b []byte) []agent.Event {
@@ -303,13 +324,7 @@ func parse(b []byte) []agent.Event {
 		var evs []agent.Event
 		for _, c := range blocks(l.Message.Content) {
 			if c.Type == "tool_use" {
-				// Claude Code has the agent describe some calls, such as a
-				// command, for the person reading along.
-				var input struct {
-					Description string `json:"description"`
-				}
-				json.Unmarshal(c.Input, &input)
-				evs = append(evs, agent.Event{Kind: agent.ToolUse, Tool: c.Name, ToolID: c.ID, ToolInput: c.Input, ToolNote: input.Description})
+				evs = append(evs, agent.Event{Kind: agent.ToolUse, Tool: c.Name, ToolID: c.ID, ToolInput: c.Input, ToolNote: note(c.Input)})
 			}
 		}
 		return evs
