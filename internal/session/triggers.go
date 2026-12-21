@@ -67,7 +67,7 @@ func (m *Manager) History(ctx context.Context, token string, count int) (string,
 	}
 	var b strings.Builder
 	for _, q := range quotes {
-		fmt.Fprintf(&b, "%s %s: %s\n", q.At.In(m.cfg().Location).Format("2006-01-02 15:04"), q.Sender, q.Text)
+		fmt.Fprintf(&b, "%s %s: %s\n", q.At.In(m.cfg().Location).Format(stamp), q.Sender, q.Text)
 	}
 	return b.String(), nil
 }

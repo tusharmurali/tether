@@ -7,9 +7,11 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"slices"
@@ -69,6 +71,9 @@ func (a *Agent) Start(ctx context.Context, opts agent.Options) (agent.Session, e
 	if opts.ToolsURL != "" {
 		config, err := json.Marshal(map[string]any{"mcpServers": map[string]any{server: map[string]any{
 			"type": "http", "url": opts.ToolsURL, "headers": map[string]string{"Authorization": "Bearer ${" + tokenEnv + "}"},
+			// Claude Code otherwise tells the agent the tools' names alone,
+			// and has it look up what each is for.
+			"alwaysLoad": true,
 		}}})
 		if err != nil {
 			return nil, err
@@ -177,9 +182,13 @@ const server = "tether"
 const tokenEnv = "TETHER_TOKEN"
 
 func (s *session) Send(m agent.Message) error {
+	var content any = m.Text
+	if pictures := pictures(m.Files); len(pictures) > 0 {
+		content = append([]any{map[string]any{"type": "text", "text": m.Text}}, pictures...)
+	}
 	line := map[string]any{
 		"type":               "user",
-		"message":            map[string]any{"role": "user", "content": m.Text},
+		"message":            map[string]any{"role": "user", "content": content},
 		"parent_tool_use_id": nil, // it is not a tool's result
 	}
 	if m.ID != "" {
@@ -192,6 +201,25 @@ func (s *session) Send(m agent.Message) error {
 		line["origin"] = map[string]any{"kind": "task-notification", "subkind": "scheduled-trigger", "fireReason": "scheduled"}
 	}
 	return s.send(line)
+}
+
+// pictures returns the files that are pictures of a kind the model takes, as
+// the blocks of a message that hold them. A file that cannot be read is left
+// to the agent, which was told where it is.
+func pictures(files []string) []any {
+	var blocks []any
+	for _, path := range files {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		switch kind := http.DetectContentType(data); kind {
+		case "image/jpeg", "image/png", "image/gif", "image/webp":
+			blocks = append(blocks, map[string]any{"type": "image", "source": map[string]any{
+				"type": "base64", "media_type": kind, "data": base64.StdEncoding.EncodeToString(data)}})
+		}
+	}
+	return blocks
 }
 
 func (s *session) Interrupt() error {

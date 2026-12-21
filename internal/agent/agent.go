@@ -18,8 +18,11 @@ const (
 
 // Message is one user message.
 type Message struct {
-	ID       string // echoed in TurnEnd.Answered
-	Text     string
+	ID   string // echoed in TurnEnd.Answered
+	Text string
+	// Files are where the message's attachments were saved. An agent that
+	// takes pictures in a message is given those among them with it.
+	Files    []string
 	Priority Priority // empty means Next
 	// Scheduled says nobody typed the text: it is a job's, due on the
 	// bridge's schedule.

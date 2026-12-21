@@ -188,7 +188,7 @@ func lines(quotes []chat.Quote) string {
 // quote converts a message read back from Lark. Its attachments are
 // returned unfetched.
 func (c *Chat) quote(item *larkim.Message) (chat.Quote, []chat.File) {
-	var q chat.Quote
+	q := chat.Quote{ID: str(item.MessageId)}
 	if ms, err := strconv.ParseInt(str(item.CreateTime), 10, 64); err == nil {
 		q.At = time.UnixMilli(ms)
 	}

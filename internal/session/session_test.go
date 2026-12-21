@@ -36,6 +36,7 @@ type fakeChat struct {
 	refuseUpdates atomic.Bool          // cards can no longer be changed
 	first         map[string]chat.View // each card as it was first posted
 	detail        chat.Detail          // what Detail returns
+	history       []chat.Quote         // what History returns, when set
 	detailed      []chat.Message       // what Detail was asked about
 	detailing     chan struct{}        // when set, Detail waits for it to close
 	attached      []string             // what Attach posted: the message replied to, then the path
@@ -64,6 +65,9 @@ func (c *fakeChat) Detail(_ context.Context, m chat.Message, _ string) chat.Deta
 }
 
 func (c *fakeChat) History(_ context.Context, chatID, threadID string, n int) ([]chat.Quote, error) {
+	if c.history != nil {
+		return c.history, nil
+	}
 	return []chat.Quote{{Sender: "Ana", At: time.Date(2026, 1, 2, 15, 4, 0, 0, time.UTC), Text: fmt.Sprint(n, " asked of ", chatID, threadID)}}, nil
 }
 
@@ -223,8 +227,15 @@ type fakeSession struct {
 	closed atomic.Bool
 	mu     sync.Mutex
 	texts  []string // what it was sent
+	files  []string // the files sent with it
 	prios  []agent.Priority
 	jobs   []bool // which of them were declared as scheduled
+}
+
+func (s *fakeSession) attached() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.files)
 }
 
 func (s *fakeSession) sent() []string {
@@ -242,6 +253,7 @@ func (s *fakeSession) finish() {
 func (s *fakeSession) Send(m agent.Message) error {
 	s.mu.Lock()
 	s.texts, s.prios, s.jobs = append(s.texts, m.Text), append(s.prios, m.Priority), append(s.jobs, m.Scheduled)
+	s.files = append(s.files, m.Files...)
 	s.mu.Unlock()
 	switch m.Text[strings.LastIndex(m.Text, "\n")+1:] { // what was typed, after what the bridge says of it
 	case "wait": // it writes nothing yet
@@ -1110,6 +1122,30 @@ func TestAnswerIsPostedAgainWhenItsCardIsGone(t *testing.T) {
 	}
 }
 
+// An agent whose session starts in a thread is shown what was said there
+// before, once, and every message with when it was sent.
+func TestAgentIsToldWhatItsThreadSaidBefore(t *testing.T) {
+	f := start(t, filepath.Join(t.TempDir(), "db"))
+	defer f.stop()
+	at := time.Date(2026, 1, 2, 15, 4, 0, 0, time.Local) // times are shown in the bridge's zone
+	f.chat.detail = chat.Detail{Sender: "Ana", Chat: "Platform", ReplyTo: &chat.Quote{Sender: "Sam", Text: "the build is red"}}
+	f.chat.history = []chat.Quote{{ID: "m0", Sender: "Sam", At: at, Text: "the build is red"},
+		{ID: "m1", Sender: "Lee", At: at.Add(time.Minute), Text: "since the\nmerge"}, {ID: "m2", Sender: "Ana", At: at.Add(2 * time.Minute), Text: "why?"}}
+
+	ask := chat.Message{ID: "m2", ChatID: "chat", ThreadID: "t", SenderID: "ou_ana", At: at.Add(2 * time.Minute), Mentioned: true, Text: "why?", ReplyTo: "m0"}
+	f.chat.in <- ask
+	f.chat.reply(t, 1)
+	ask.ID, ask.At = "m3", at.Add(3*time.Minute)
+	f.chat.in <- ask
+	f.chat.reply(t, 2)
+	want := []string{"[From: Ana (ou_ana)]\n[Message: m2]\n[Sent: 2026-01-02 15:06]\n[Chat: Platform (chat)]\n[Earlier in this thread:]\n" +
+		"> 2026-01-02 15:05 Lee: since the\n> merge\n[In reply to this message from Sam:]\n> the build is red\n\nwhy?",
+		"[From: Ana (ou_ana)]\n[Message: m3]\n[Sent: 2026-01-02 15:07]\n[Chat: Platform (chat)]\n\nwhy?"}
+	if sent := f.agent.session(0).sent(); !slices.Equal(sent, want) {
+		t.Errorf("the agent was sent\n%q\nwant\n%q", sent, want)
+	}
+}
+
 func TestAgentIsToldWhatAMessageRefersTo(t *testing.T) {
 	f := start(t, filepath.Join(t.TempDir(), "db"))
 	defer f.stop()
@@ -1124,6 +1160,10 @@ func TestAgentIsToldWhatAMessageRefersTo(t *testing.T) {
 		"> [Attached: /media/m0/log.txt]\n[Attached: /media/m1/a.png]\n\nwhy?"
 	if sent := f.agent.session(0).sent(); len(sent) != 1 || sent[0] != want {
 		t.Errorf("the agent was sent\n%q\nwant\n%q", sent, want)
+	}
+	// What was attached, to the message replied to and to this one, goes with it.
+	if files := f.agent.session(0).attached(); !slices.Equal(files, []string{"/media/m0/log.txt", "/media/m1/a.png"}) {
+		t.Errorf("the agent was sent the files %q", files)
 	}
 
 	// A command for the agent goes to it bare.

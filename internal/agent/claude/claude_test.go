@@ -2,6 +2,7 @@ package claude
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -130,6 +131,10 @@ cat > /dev/null`)}
 	if strings.Contains(string(args), "secret") || !strings.Contains(string(args), `"Authorization":"Bearer ${TETHER_TOKEN}"`) {
 		t.Errorf("arguments = %s", args)
 	}
+	// The agent is told what the bridge's tools are for, not their names alone.
+	if !strings.Contains(string(args), `"alwaysLoad":true`) {
+		t.Errorf("arguments = %s", args)
+	}
 	// The chat cannot answer the agent's question tool, so it is not offered.
 	if !strings.Contains(string(args), "--disallowedTools AskUserQuestion") {
 		t.Errorf("arguments = %s", args)
@@ -212,6 +217,52 @@ func TestSendDeclaresAScheduledRun(t *testing.T) {
 	}
 	if env, _ := os.ReadFile(filepath.Join(dir, "env")); string(env) != "1" {
 		t.Errorf("CLAUDE_CODE_HOST_SCHEDULED_RUN = %q", env)
+	}
+}
+
+// A picture among a message's files is in the message itself, as Claude
+// Code takes one; another kind of file is left where it was saved.
+func TestPicturesAreInTheMessage(t *testing.T) {
+	dir := t.TempDir()
+	a := &Agent{Command: script(t, `#!/bin/sh
+echo '{"type":"system","subtype":"init","session_id":"fake"}'
+head -n 1 > in
+cat > /dev/null`)}
+	s, err := a.Start(context.Background(), agent.Options{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	next(t, s, agent.Started)
+	png, _ := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=")
+	os.WriteFile(filepath.Join(dir, "shot"), png, 0o600)
+	os.WriteFile(filepath.Join(dir, "log.txt"), []byte("a log"), 0o600)
+	if err := s.Send(agent.Message{Text: "why?", Files: []string{filepath.Join(dir, "shot"), filepath.Join(dir, "log.txt"), filepath.Join(dir, "gone")}}); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	in, err := os.ReadFile(filepath.Join(dir, "in"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Message struct {
+			Content []struct {
+				Type, Text string
+				Source     struct {
+					Type      string
+					MediaType string `json:"media_type"`
+					Data      string
+				}
+			}
+		}
+	}
+	if err := json.Unmarshal(in, &got); err != nil {
+		t.Fatalf("%v: %s", err, in)
+	}
+	c := got.Message.Content
+	if len(c) != 2 || c[0].Type != "text" || c[0].Text != "why?" || c[1].Type != "image" ||
+		c[1].Source.Type != "base64" || c[1].Source.MediaType != "image/png" || c[1].Source.Data != base64.StdEncoding.EncodeToString(png) {
+		t.Errorf("the agent was sent %s", in)
 	}
 }
 

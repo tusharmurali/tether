@@ -67,6 +67,7 @@ type actor struct {
 	unasked   bool            // nobody typed what the process is working on; guarded by m.mu
 	mute      bool            // the agent asked that this run post nothing; guarded by m.mu
 	quoted    map[string]bool // the messages already shown to the agent as replied to
+	unread    bool            // the session is new: it has not seen what its thread said before
 	stopping  bool
 	deferred  []request // fresh requests waiting for the running one to end
 	heard     time.Time // when the agent last produced output or was sent a message
@@ -211,7 +212,7 @@ func (a *actor) send(ctx context.Context, req request, text string) {
 			resume = ""
 		}
 		if resume == "" {
-			a.quoted = nil // a new session has read nothing
+			a.quoted, a.unread = nil, true // a new session has read nothing
 		}
 		opts := agent.Options{Dir: cfg.Dir, Dirs: cfg.Dirs, Resume: resume, Prompt: cfg.Prompt}
 		if cfg.ToolsURL != "" {
@@ -233,10 +234,11 @@ func (a *actor) send(ctx context.Context, req request, text string) {
 		a.begin(ctx)
 		a.show()
 	}
+	var files []string
 	if !req.Unasked {
-		text = a.inContext(ctx, req.Msg, text)
+		text, files = a.inContext(ctx, req.Msg, text)
 	}
-	m := agent.Message{ID: uuid.NewString(), Text: text, Scheduled: req.Unasked}
+	m := agent.Message{ID: uuid.NewString(), Text: text, Files: files, Scheduled: req.Unasked}
 	if len(a.pending) > 0 {
 		m.Priority = cfg.Priority
 	}

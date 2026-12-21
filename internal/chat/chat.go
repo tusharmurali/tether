@@ -74,6 +74,7 @@ type Detail struct {
 
 // Quote is a message shown to the agent for context.
 type Quote struct {
+	ID     string // the message's own
 	Sender string
 	At     time.Time
 	Text   string
