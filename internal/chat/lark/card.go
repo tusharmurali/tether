@@ -130,10 +130,7 @@ func laid(im images, v chat.View) (cards [][]block, end []block) {
 		}
 		end = append(end, block{element: line(strings.Join(footer, " · "))})
 	}
-	// That the agent is thinking is the last line of the steps it has just
-	// taken, or a line of its own when it has just written or they are not
-	// listed.
-	if running && v.Thinking && !(listed && last >= 0 && items[last].Kind == chat.Tool) {
+	if running && v.Thinking {
 		end = append(end, block{element: marked(line("Thinking…"), im.running, "loading_outlined", "grey")})
 	}
 	if running && v.Stop != "" && v.Settings["stop"] != "off" {
@@ -217,9 +214,8 @@ func laid(im images, v chat.View) (cards [][]block, end []block) {
 }
 
 // steps returns the tool calls the agent made one after another, as a panel
-// that lists them. The last of a running reply is open, and says when the
-// agent is thinking. at is where in the reply the panel is,
-// which names it.
+// that lists them. The last of a running reply is open. at is where in the
+// reply the panel is, which names it.
 func steps(im images, v chat.View, calls []chat.Item, last bool, at int) block {
 	running := v.State == chat.Running
 	var rows []map[string]any
@@ -244,9 +240,6 @@ func steps(im images, v chat.View, calls []chat.Item, last bool, at int) block {
 			image, icon, color = im.running, "loading_outlined", "grey"
 		}
 		rows = append(rows, marked(line(call), image, icon, color))
-	}
-	if last && running && v.Thinking {
-		rows = append(rows, marked(line("Thinking…"), im.running, "loading_outlined", "grey"))
 	}
 	return block{holds: len(rows), element: panel(fmt.Sprint("steps", at), fmt.Sprintf("Tools (%d)", len(calls)),
 		v.Settings["steps"] == "open" || last && running, rows...)}

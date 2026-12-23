@@ -121,7 +121,7 @@ func TestCard(t *testing.T) {
 		}},
 		"thinking": {chat.View{Stop: "chat", Thinking: true, Items: items[:1]}, false, []string{"markdown: Looking.", "div: (loading_outlined grey) Thinking…", "button: Stop"}},
 		"thinking after a step": {chat.View{Stop: "chat", Thinking: true, Items: items[:2]}, false, []string{
-			"markdown: Looking.", "panel Tools (1) (open true): (succeed_filled green) Bash: List the files\n(loading_outlined grey) Thinking…", "button: Stop"}},
+			"markdown: Looking.", "panel Tools (1) (open true): (succeed_filled green) Bash: List the files", "div: (loading_outlined grey) Thinking…", "button: Stop"}},
 		"thinking after a step, steps off": {chat.View{Thinking: true, Settings: map[string]string{"steps": "off"}, Items: items[:2]}, false, []string{
 			"markdown: Looking.", "div: (loading_outlined grey) Thinking…"}},
 		"stopped in a step": {chat.View{State: chat.Stopped, Thinking: true, Items: items[3:4]}, false, []string{
