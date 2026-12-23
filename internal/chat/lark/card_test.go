@@ -270,7 +270,6 @@ func TestStepsPanelIsSecondary(t *testing.T) {
 		`"title":{"content":"1 step","tag":"plain_text","text_color":"grey","text_size":"notation"}`,
 		`"icon":{"color":"grey","size":"16px 16px","tag":"standard_icon","token":"down-small-ccm_outlined"}`,
 		`"vertical_spacing":"4px"`, `"vertical_align":"center"`,
-		`"border":{"color":"grey","corner_radius":"5px"}`, `"padding":"8px 8px 8px 8px"`,
 	} {
 		if !strings.Contains(c, want) {
 			t.Errorf("no %s in the card: %s", want, c)

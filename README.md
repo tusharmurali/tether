@@ -7,7 +7,7 @@ It keeps one agent process running per conversation. A second message goes to a 
 ## What it does
 
 - One session per chat, and per thread in a chat with threads. A message sent while a run is going reaches the agent in the same run.
-- The message gets a reaction when it arrives, and another once it is answered, which is how its sender hears that the answer is there. The reply card appears when the message arrives too, while what the message refers to is looked up, and fills in as the agent works, with a Stop button while it runs. Each chat or thread chooses what it shows: the tool calls, a footer with the time and tokens used, and whether Lark types the answer out. The list of chats shows the end of the answer.
+- The message gets a reaction when it arrives, and another once it is answered, which is how its sender hears that the answer is there. The reply card appears when the message arrives too, while what the message refers to is looked up, and fills in as the agent works; `/stop` stops it. Each chat or thread chooses what it shows: the tool calls, a footer with the time and tokens used, a Stop button, and whether Lark types the answer out. The list of chats shows the end of the answer.
 - When the agent needs permission for a tool call, the person it is working for gets Allow and Deny buttons in the chat.
 - The agent can schedule jobs for itself: a reminder, a follow-up or a recurring check.
 - Access lists say who the bot answers. On Linux with bubblewrap, each sender can have private paths, so a sender's agent sees only that sender's logins.
@@ -97,7 +97,7 @@ steps = "collapsed"        # the tool calls: collapsed (closed when the run ends
 inputs = "off"             # what the agent passed each tool call: off, on
 footer = "off"             # time and tokens used: off, on
 streaming = "on"           # Lark types the answer out: on, off
-stop = "button"            # a Stop button on a running reply: button, off
+stop = "off"               # a Stop button on a running reply: button, off
 priority = "next"          # a message during a run: now, next, later
 ack = "Typing"             # reaction on a message while it is answered; "" for none
 done = "DONE"              # reaction on a message once it is answered, which tells its sender; "" for none
@@ -128,7 +128,7 @@ The settings `respond`, `bots`, `steps`, `inputs`, `footer`, `streaming` and `st
 
 A reply shows what the agent writes and the tool calls it makes in the order they happened: text, then the calls made after it as one group of steps, then more text. Nothing that was shown moves.
 
-Each group of steps is a small grey line in a thin border that counts them and opens over them. The latest is open while the run goes on and closes when the agent writes again or the run ends; a reader who closes one keeps it closed. Each tool call is a line with the tool's name and what the agent says the call is for, where Claude Code has it say, or else the first thing the call was passed: `Bash: List the files`, `Read: /src/main.go`. An icon before the line says how the call went: a green tick once it has returned, a loading mark while it runs, and a red cross if it failed or the run ended on it. `[lark.icons]` names images of your own to show in their place; the bridge gives them to Lark when it starts. A group lists every call in it. A reply too long for one card carries on in the next. Everyone in the chat can read the steps; with `inputs = "on"` a line is the tool's name and what the agent passed it, as Claude Code reports it, cut to 80 characters: `Bash {"command":"ls"}`.
+Each group of steps is a small grey line that counts them and opens over them. The latest is open while the run goes on and closes when the agent writes again or the run ends; a reader who closes one keeps it closed. Each tool call is a line with the tool's name and what the agent says the call is for, where Claude Code has it say, or else the first thing the call was passed: `Bash: List the files`, `Read: /src/main.go`. An icon before the line says how the call went: a green tick once it has returned, a loading mark while it runs, and a red cross if it failed or the run ended on it. `[lark.icons]` names images of your own to show in their place; the bridge gives them to Lark when it starts. A group lists every call in it. A reply too long for one card carries on in the next. Everyone in the chat can read the steps; with `inputs = "on"` a line is the tool's name and what the agent passed it, as Claude Code reports it, cut to 80 characters: `Bash {"command":"ls"}`.
 
 A running reply says the agent is thinking from when it has the message until it writes or calls a tool, and again once its tool calls have returned: as the last line of the steps, or a line of its own when none are shown. Claude Code does not report what it thinks.
 
