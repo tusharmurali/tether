@@ -341,7 +341,9 @@ func panel(id, title string, open bool, elements ...map[string]any) map[string]a
 			"icon_position":       "right",
 			"icon_expanded_angle": -180,
 		},
+		"border":           map[string]any{"color": "grey", "corner_radius": "5px"},
 		"vertical_spacing": "4px",
+		"padding":          "8px 8px 8px 8px",
 		"elements":         elements,
 	}
 }
