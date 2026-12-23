@@ -123,7 +123,7 @@ func laid(im images, v chat.View) (cards [][]block, end []block) {
 	if !running && v.Settings["footer"] == "on" {
 		footer := []string{v.Took.Round(time.Second).String()}
 		if tools > 0 {
-			footer = append(footer, plural(tools, "step"))
+			footer = append(footer, plural(tools, "tool"))
 		}
 		if v.Usage.InputTokens > 0 {
 			footer = append(footer, fmt.Sprintf("%d tokens in, %d out", v.Usage.InputTokens, v.Usage.OutputTokens))
@@ -248,7 +248,7 @@ func steps(im images, v chat.View, calls []chat.Item, last bool, at int) block {
 	if last && running && v.Thinking {
 		rows = append(rows, marked(line("Thinking…"), im.running, "loading_outlined", "grey"))
 	}
-	return block{holds: len(rows), element: panel(fmt.Sprint("steps", at), plural(len(calls), "step"),
+	return block{holds: len(rows), element: panel(fmt.Sprint("steps", at), fmt.Sprintf("Tools (%d)", len(calls)),
 		v.Settings["steps"] == "open" || last && running, rows...)}
 }
 
