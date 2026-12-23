@@ -117,8 +117,12 @@ func laid(im images, v chat.View) (cards [][]block, end []block) {
 	running, listed := v.State == chat.Running, v.Settings["steps"] != "off"
 	last := len(items) - 1
 
-	if v.Note != "" { // not Markdown
-		end = append(end, block{element: map[string]any{"tag": "div", "text": map[string]any{"tag": "plain_text", "content": v.Note}}})
+	// How the run ended, and what the bridge has to say of it, are lines of
+	// their own after what the agent wrote: not Markdown, and not part of it.
+	for _, said := range []string{ending(v), v.Note} {
+		if said != "" {
+			end = append(end, block{element: map[string]any{"tag": "div", "text": map[string]any{"tag": "plain_text", "content": said}}})
+		}
 	}
 	if !running && v.Settings["footer"] == "on" {
 		footer := []string{v.Took.Round(time.Second).String()}
@@ -166,16 +170,9 @@ func laid(im images, v chat.View) (cards [][]block, end []block) {
 			body = append(body, weigh(block{text: part}))
 		}
 	}
-	// How the run ended is said where the reply ends.
-	said := ending(v)
 	for i := 0; i <= last; {
 		if items[i].Kind == chat.Text {
-			if text := items[i].Text; i == last && said != "" {
-				write(text + "\n\n" + said)
-				said = ""
-			} else {
-				write(text)
-			}
+			write(items[i].Text)
 			i++
 			continue
 		}
@@ -191,9 +188,6 @@ func laid(im images, v chat.View) (cards [][]block, end []block) {
 			body = append(body, group(n))
 			calls += n
 		}
-	}
-	if said != "" {
-		write(said)
 	}
 	// Streaming writes to the last thing the agent wrote, or to where the
 	// next will be.

@@ -153,6 +153,9 @@ func configPath(command string, args []string) (string, error) {
 	flags := flag.NewFlagSet(command, flag.ExitOnError)
 	path := flags.String("config", filepath.Join(home, ".config", "tether", "config.toml"), "path to the config file")
 	flags.Parse(args)
+	if flags.NArg() > 0 {
+		return "", fmt.Errorf("unexpected argument %q", flags.Arg(0))
+	}
 	return *path, nil
 }
 

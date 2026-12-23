@@ -125,7 +125,7 @@ func TestCard(t *testing.T) {
 		"thinking after a step, steps off": {chat.View{Thinking: true, Settings: map[string]string{"steps": "off"}, Items: items[:2]}, false, []string{
 			"markdown: Looking.", "div: (loading_outlined grey) Thinking…"}},
 		"stopped in a step": {chat.View{State: chat.Stopped, Thinking: true, Items: items[3:4]}, false, []string{
-			"panel Tools (1) (open false): (error_filled red) Grep", "markdown: Stopped."}},
+			"panel Tools (1) (open false): (error_filled red) Grep", "div: Stopped."}},
 		"under way, steps off": {chat.View{Settings: map[string]string{"steps": "off"}, Items: items}, false, []string{"markdown: Looking.", "markdown: Two files."}},
 		"finished": {chat.View{State: chat.Done, Stop: "chat", Settings: on, Items: items[:2], Took: 83400 * time.Millisecond,
 			Usage: chat.Usage{InputTokens: 45200, OutputTokens: 310}}, false, []string{
@@ -136,9 +136,9 @@ func TestCard(t *testing.T) {
 		"finished, steps collapsed": {chat.View{State: chat.Done, Settings: map[string]string{"steps": "collapsed"}, Items: items[:2]}, false, []string{
 			"markdown: Looking.", "panel Tools (1) (open false): (succeed_filled green) Bash: List the files"}},
 		"finished, footer off":   {chat.View{State: chat.Done, Items: items[:1], Took: time.Second}, false, []string{"markdown: Looking."}},
-		"finished with no words": {chat.View{State: chat.Done}, false, []string{"markdown: Done."}},
-		"stopped":                {chat.View{State: chat.Stopped, Items: items[:1]}, false, []string{"markdown: Looking.\n\nStopped."}},
-		"stopped before a word":  {chat.View{State: chat.Stopped}, false, []string{"markdown: Stopped."}},
+		"finished with no words": {chat.View{State: chat.Done}, false, []string{"div: Done."}},
+		"stopped":                {chat.View{State: chat.Stopped, Items: items[:1]}, false, []string{"markdown: Looking.", "div: Stopped."}},
+		"stopped before a word":  {chat.View{State: chat.Stopped}, false, []string{"div: Stopped."}},
 		"failed":                 {chat.View{State: chat.Failed, Items: items[:1], Note: "The run failed: x"}, false, []string{"markdown: Looking.", "div: The run failed: x"}},
 		"a question": {chat.View{Items: []chat.Item{{Text: "May I use `Bash`?"}}, Note: `{"command":"ls"}`, Ask: "q1"}, false,
 			[]string{"markdown: May I use `Bash`?", `div: {"command":"ls"}`, "button: Allow", "button: Deny"}},
@@ -493,7 +493,7 @@ func TestLongAnswerEndsOnItsLastCard(t *testing.T) {
 	if len(cards[1]) != 1 {
 		t.Errorf("the middle card: %.80q", cards[1])
 	}
-	if last := cards[2]; len(last) != 2 || !strings.HasSuffix(last[0], "line\n\n\nStopped.") || !strings.Contains(last[1], "1 tool") {
+	if last := cards[2]; len(last) != 3 || !strings.HasSuffix(last[0], "line\n") || last[1] != "div: Stopped." || !strings.Contains(last[2], "1 tool") {
 		t.Errorf("the last card: %.80q", last)
 	}
 }

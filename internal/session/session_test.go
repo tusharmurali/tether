@@ -549,6 +549,25 @@ func TestNewSessionAndRestart(t *testing.T) {
 	f.stop()
 }
 
+// A message waiting for a run to end starts in the new session when /new
+// ends that run.
+func TestNewSessionIsNewForAWaitingMessage(t *testing.T) {
+	dir := t.TempDir()
+	f := startWith(t, filepath.Join(dir, "db"), Config{Private: []string{filepath.Join(dir, "login")}, PrivateDir: filepath.Join(dir, "private")})
+	defer f.stop()
+	group := func(id, sender, text string) chat.Message {
+		return chat.Message{ID: id, ChatID: "group", SenderID: sender, Mentioned: true, Text: text}
+	}
+	f.chat.in <- group("m1", "ou_1", "long")
+	eventually(t, "the long run starts", func() bool { return len(f.agent.started()) == 1 && len(f.agent.session(0).sent()) == 1 })
+	f.chat.in <- group("m2", "ou_2", "hello")
+	f.chat.in <- group("m3", "ou_1", "/new")
+	eventually(t, "the waiting message gets a process", func() bool { return len(f.agent.started()) == 2 })
+	if got := f.agent.started()[1]; got.Resume != "" {
+		t.Errorf("the waiting message resumed %q after /new", got.Resume)
+	}
+}
+
 func TestIdleProcessIsClosedAndResumed(t *testing.T) {
 	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{Idle: 30 * time.Millisecond})
 	defer f.stop()

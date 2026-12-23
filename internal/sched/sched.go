@@ -36,7 +36,11 @@ func Parse(text string, now time.Time, loc *time.Location) (Schedule, error) {
 	if err != nil {
 		return Schedule{}, fmt.Errorf("%q is not a length of time (10m), an RFC 3339 time (2026-01-31T09:00:00+11:00) or a cron expression (0 9 * * 1-5, @every 2h): %v", text, err)
 	}
-	if first := c.Next(now); c.Next(first).Sub(first) < time.Minute {
+	first := c.Next(now)
+	if first.IsZero() {
+		return Schedule{}, fmt.Errorf("%q never comes", text)
+	}
+	if c.Next(first).Sub(first) < time.Minute {
 		return Schedule{}, fmt.Errorf("%q runs more than once a minute", text)
 	}
 	return Schedule{cron: c, text: text}, nil

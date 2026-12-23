@@ -108,7 +108,7 @@ func (c *Chat) upload(ctx context.Context, image io.Reader) (string, error) {
 	if !resp.Success() {
 		return "", fmt.Errorf("upload image: code %d: %s", resp.Code, resp.Msg)
 	}
-	return str(resp.Data.ImageKey), nil
+	return larkcore.StringValue(resp.Data.ImageKey), nil
 }
 
 // Receive holds the long connection open and reconnects as needed.
@@ -202,7 +202,7 @@ func (c *Chat) Attach(ctx context.Context, to chat.Message, path string) error {
 	if !resp.Success() {
 		return fmt.Errorf("upload file: code %d: %s", resp.Code, resp.Msg)
 	}
-	content, _ := json.Marshal(map[string]string{"file_key": str(resp.Data.FileKey)})
+	content, _ := json.Marshal(map[string]string{"file_key": larkcore.StringValue(resp.Data.FileKey)})
 	return c.post(ctx, to, "file", string(content))
 }
 
@@ -267,32 +267,32 @@ func (c *Chat) message(ev *larkim.P2MessageReceiveV1) (chat.Message, bool) {
 	}
 	in := ev.Event.Message
 	m := chat.Message{
-		ID:       str(in.MessageId),
-		ChatID:   str(in.ChatId),
-		ThreadID: str(in.ThreadId),
-		Direct:   str(in.ChatType) == "p2p",
-		FromBot:  str(ev.Event.Sender.SenderType) != "user",
+		ID:       larkcore.StringValue(in.MessageId),
+		ChatID:   larkcore.StringValue(in.ChatId),
+		ThreadID: larkcore.StringValue(in.ThreadId),
+		Direct:   larkcore.StringValue(in.ChatType) == "p2p",
+		FromBot:  larkcore.StringValue(ev.Event.Sender.SenderType) != "user",
 	}
 	if id := ev.Event.Sender.SenderId; id != nil {
-		m.SenderID = str(id.OpenId)
+		m.SenderID = larkcore.StringValue(id.OpenId)
 	}
-	if ms, err := strconv.ParseInt(str(in.CreateTime), 10, 64); err == nil {
+	if ms, err := strconv.ParseInt(larkcore.StringValue(in.CreateTime), 10, 64); err == nil {
 		m.At = time.UnixMilli(ms)
 	}
-	body, ok := read(str(in.MessageType), str(in.Content))
+	body, ok := read(larkcore.StringValue(in.MessageType), larkcore.StringValue(in.Content))
 	text := body.text
-	m.ReplyTo, m.Forwarded, m.Files = str(in.ParentId), body.forwarded, body.files
+	m.ReplyTo, m.Forwarded, m.Files = larkcore.StringValue(in.ParentId), body.forwarded, body.files
 	if !ok {
-		c.log.Debug("unread message type", "type", str(in.MessageType), "id", m.ID)
+		c.log.Debug("unread message type", "type", larkcore.StringValue(in.MessageType), "id", m.ID)
 		return chat.Message{}, false
 	}
 	// Text carries each mention as a placeholder key. The bot's own is dropped
 	// and the rest become names.
 	names := map[string]string{}
 	for _, mention := range in.Mentions {
-		names[str(mention.Key)] = "@" + str(mention.Name)
-		if mention.Id != nil && str(mention.Id.OpenId) == c.botID {
-			m.Mentioned, names[str(mention.Key)] = true, ""
+		names[larkcore.StringValue(mention.Key)] = "@" + larkcore.StringValue(mention.Name)
+		if mention.Id != nil && larkcore.StringValue(mention.Id.OpenId) == c.botID {
+			m.Mentioned, names[larkcore.StringValue(mention.Key)] = true, ""
 		}
 	}
 	m.Text = strings.TrimSpace(named(text, names))
@@ -373,11 +373,4 @@ func read(msgType, raw string) (content, bool) {
 		return c, true
 	}
 	return content{}, false
-}
-
-func str(p *string) string {
-	if p == nil {
-		return ""
-	}
-	return *p
 }

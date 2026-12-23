@@ -41,9 +41,6 @@ type turn struct {
 	views chan chat.View // the newest view not yet posted; see Manager.post
 	asked time.Time      // when the message it replies to went to the agent
 	first time.Time      // when the agent's first output arrived; zero until then
-	// stepped says the agent has called a tool since it last wrote any of
-	// its answer.
-	stepped bool
 	// late says nothing is posted until the turn ends: nobody asked for
 	// this run, so nobody is waiting to watch it.
 	late bool
@@ -163,11 +160,13 @@ func (a *actor) request(ctx context.Context, req request) {
 	case (text == "/new" || text == "/stop" || command == "/jobs" || command == "/set") && len(cfg.Operate) > 0 && !slices.Contains(cfg.Operate, from):
 		a.m.say(ctx, req, "You may not use "+command+" here.")
 	case text == "/new":
-		a.close(ctx, chat.Stopped, "")
+		// The session is forgotten before the run ends, so that a request
+		// waiting for that takes up a new one.
 		if err := a.m.store.ClearSession(a.scope); err != nil {
 			a.m.log.Error("clear session", "scope", a.scope, "err", err)
 		}
 		a.sessionID, a.quoted = "", nil
+		a.close(ctx, chat.Stopped, "")
 		a.m.say(ctx, req, "Started a new session.")
 	case text == "/stop":
 		if len(a.pending) == 0 {
@@ -269,7 +268,7 @@ func (a *actor) react(ctx context.Context, req request) (clear func(answered boo
 		return func(bool) {}
 	}
 	reacted := make(chan func(context.Context) error, 1)
-	go func() {
+	a.m.posting.Go(func() {
 		var remove func(context.Context) error
 		if ack != "" {
 			var err error
@@ -278,9 +277,9 @@ func (a *actor) react(ctx context.Context, req request) (clear func(answered boo
 			}
 		}
 		reacted <- remove
-	}()
+	})
 	return func(answered bool) {
-		go func() {
+		a.m.posting.Go(func() {
 			if remove := <-reacted; remove != nil {
 				if err := remove(ctx); err != nil {
 					a.m.log.Warn("remove reaction", "id", req.ID, "err", err)
@@ -291,7 +290,7 @@ func (a *actor) react(ctx context.Context, req request) (clear func(answered boo
 					a.m.log.Warn("react", "id", req.ID, "err", err)
 				}
 			}
-		}()
+		})
 	}
 }
 
@@ -327,11 +326,11 @@ func (a *actor) event(ctx context.Context, ev agent.Event) {
 		t.view.Thinking = true
 		a.show()
 	case agent.Text:
-		t.write(ev.Text, t.stepped) // what it writes after a tool call is a new paragraph
-		t.stepped, t.view.Thinking = false, false
+		t.write(ev.Text)
+		t.view.Thinking = false
 		a.show()
 	case agent.ToolUse:
-		t.stepped, t.view.Thinking = true, false
+		t.view.Thinking = false
 		t.view.Items = append(t.view.Items, chat.Item{Kind: chat.Tool, ID: ev.ToolID, Tool: ev.Tool, Text: bounded(string(ev.ToolInput)), Note: ev.ToolNote})
 		a.show()
 	case agent.ToolResult:
@@ -349,7 +348,7 @@ func (a *actor) event(ctx context.Context, ev agent.Event) {
 		a.show()
 	case agent.TurnEnd:
 		if t.view.Text() == "" && ev.Text != "" {
-			t.write(ev.Text, true) // nothing of the answer arrived as it was written
+			t.write(ev.Text) // nothing of the answer arrived as it was written
 		}
 		t.view.State, t.view.Usage, t.view.Thinking = chat.Done, chat.Usage(ev.Usage), false
 		switch {
@@ -372,8 +371,8 @@ func (a *actor) event(ctx context.Context, ev agent.Event) {
 
 // write adds to what the agent is writing, or starts a piece of its own when
 // the last thing in the reply is a tool call.
-func (t *turn) write(text string, fresh bool) {
-	if n := len(t.view.Items); n > 0 && t.view.Items[n-1].Kind == chat.Text && !fresh {
+func (t *turn) write(text string) {
+	if n := len(t.view.Items); n > 0 && t.view.Items[n-1].Kind == chat.Text {
 		t.view.Items[n-1].Text += text
 		return
 	}

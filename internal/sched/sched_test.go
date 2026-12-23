@@ -56,6 +56,7 @@ func TestParseAndNext(t *testing.T) {
 		"soon":             "is not a length of time",
 		"2026-12-18 09:00": "is not a length of time",
 		"@every 10s":       "more than once a minute",
+		"0 0 30 2 *":       "never comes",
 		"* * * * * *":      "is not a length of time",
 	} {
 		if _, err := Parse(text, now, sydney); err == nil || !strings.Contains(err.Error(), want) {

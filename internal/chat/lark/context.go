@@ -12,6 +12,7 @@ import (
 	"time"
 
 	convertlib "github.com/larksuite/cli/shortcuts/im/convert_lib"
+	larkcore "github.com/larksuite/oapi-sdk-go/v3/core"
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 
 	"github.com/tusharmurali/tether/internal/chat"
@@ -63,7 +64,7 @@ func (c *Chat) Detail(ctx context.Context, m chat.Message, dir string) chat.Deta
 				if err != nil || len(items) == 0 || items[0].Sender == nil {
 					return "", err
 				}
-				return str(items[0].Sender.SenderName), nil
+				return larkcore.StringValue(items[0].Sender.SenderName), nil
 			})
 			return err
 		})
@@ -78,7 +79,7 @@ func (c *Chat) Detail(ctx context.Context, m chat.Message, dir string) chat.Deta
 				if !resp.Success() {
 					return "", fmt.Errorf("code %d: %s", resp.Code, resp.Msg)
 				}
-				return str(resp.Data.Name), nil
+				return larkcore.StringValue(resp.Data.Name), nil
 			})
 			return err
 		})
@@ -129,8 +130,8 @@ func (c *Chat) History(ctx context.Context, chatID, threadID string, n int) ([]c
 	var quotes []chat.Quote
 	for _, item := range resp.Data.Items {
 		q, _ := c.quote(item)
-		if str(item.MsgType) == "merge_forward" {
-			items, err := c.fetch(ctx, str(item.MessageId))
+		if larkcore.StringValue(item.MsgType) == "merge_forward" {
+			items, err := c.fetch(ctx, larkcore.StringValue(item.MessageId))
 			if err != nil {
 				return nil, err
 			}
@@ -163,7 +164,7 @@ func (c *Chat) fetch(ctx context.Context, id string) ([]*larkim.Message, error) 
 func (c *Chat) carried(items []*larkim.Message) []chat.Quote {
 	var quotes []chat.Quote
 	for _, item := range items {
-		if str(item.UpperMessageId) == "" {
+		if larkcore.StringValue(item.UpperMessageId) == "" {
 			continue // the message that carries the rest
 		}
 		// Lark does not give out a forwarded message's attachments.
@@ -189,15 +190,15 @@ func lines(quotes []chat.Quote) string {
 // quote converts a message read back from Lark. Its attachments are
 // returned unfetched.
 func (c *Chat) quote(item *larkim.Message) (chat.Quote, []chat.File) {
-	q := chat.Quote{ID: str(item.MessageId)}
-	if ms, err := strconv.ParseInt(str(item.CreateTime), 10, 64); err == nil {
+	q := chat.Quote{ID: larkcore.StringValue(item.MessageId)}
+	if ms, err := strconv.ParseInt(larkcore.StringValue(item.CreateTime), 10, 64); err == nil {
 		q.At = time.UnixMilli(ms)
 	}
 	if item.Sender != nil {
-		q.Sender = str(item.Sender.SenderName)
-		if q.Sender == "" && str(item.Sender.SenderType) == "app" {
+		q.Sender = larkcore.StringValue(item.Sender.SenderName)
+		if q.Sender == "" && larkcore.StringValue(item.Sender.SenderType) == "app" {
 			q.Sender = "a bot"
-			if str(item.Sender.Id) == c.opts.AppID {
+			if larkcore.StringValue(item.Sender.Id) == c.opts.AppID {
 				q.Sender = "you"
 			}
 		}
@@ -208,21 +209,21 @@ func (c *Chat) quote(item *larkim.Message) (chat.Quote, []chat.File) {
 	}
 	var raw string
 	if item.Body != nil {
-		raw = str(item.Body.Content)
+		raw = larkcore.StringValue(item.Body.Content)
 	}
-	if str(item.MsgType) == "interactive" && raw != "" {
+	if larkcore.StringValue(item.MsgType) == "interactive" && raw != "" {
 		// A card reads as its text, through Lark's own converter.
 		q.Text = convertlib.ConvertBodyContent("interactive", &convertlib.ConvertContext{RawContent: raw})
 		return q, nil
 	}
-	body, ok := read(str(item.MsgType), raw)
+	body, ok := read(larkcore.StringValue(item.MsgType), raw)
 	if !ok {
-		q.Text = "[" + str(item.MsgType) + "]"
+		q.Text = "[" + larkcore.StringValue(item.MsgType) + "]"
 		return q, nil
 	}
 	names := map[string]string{}
 	for _, mention := range item.Mentions {
-		names[str(mention.Key)] = "@" + str(mention.Name)
+		names[larkcore.StringValue(mention.Key)] = "@" + larkcore.StringValue(mention.Name)
 	}
 	q.Text = strings.TrimSpace(named(body.text, names))
 	return q, body.files
