@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	convertlib "github.com/larksuite/cli/shortcuts/im/convert_lib"
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 
 	"github.com/tusharmurali/tether/internal/chat"
@@ -210,7 +211,8 @@ func (c *Chat) quote(item *larkim.Message) (chat.Quote, []chat.File) {
 		raw = str(item.Body.Content)
 	}
 	if str(item.MsgType) == "interactive" && raw != "" {
-		q.Text = raw // the agent reads the card's JSON as it is
+		// A card reads as its text, through Lark's own converter.
+		q.Text = convertlib.ConvertBodyContent("interactive", &convertlib.ConvertContext{RawContent: raw})
 		return q, nil
 	}
 	body, ok := read(str(item.MsgType), raw)
