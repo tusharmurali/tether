@@ -27,7 +27,6 @@ const (
 	maxCard     = 30_000 // bytes of the card as it is sent
 	maxElements = 200    // elements of the card, those within others too
 	maxLines    = 1_000  // of what the agent wrote
-	maxSteps    = 10     // tool calls listed of those made one after another
 	maxNote     = 80     // characters of a tool call's line in the steps
 )
 
@@ -187,8 +186,13 @@ func laid(im images, v chat.View) (cards [][]block, end []block) {
 		for i <= last && items[i].Kind == chat.Tool {
 			i++
 		}
-		if listed {
-			body = append(body, weigh(steps(im, v, items[calls:i], i > last, len(body))))
+		// Calls made one after another are one group, or as many as a card
+		// holds.
+		for listed && calls < i {
+			group := func(n int) block { return weigh(steps(im, v, items[calls:calls+n], calls+n > last, len(body))) }
+			n := max(sort.Search(i-calls, func(n int) bool { return !fits([]block{group(n + 1)}) }), 1)
+			body = append(body, group(n))
+			calls += n
 		}
 	}
 	if said != "" {
@@ -213,17 +217,13 @@ func laid(im images, v chat.View) (cards [][]block, end []block) {
 }
 
 // steps returns the tool calls the agent made one after another, as a panel
-// that lists the latest of them. The last of a running reply is open, and
-// says when the agent is thinking. at is where in the reply the panel is,
+// that lists them. The last of a running reply is open, and says when the
+// agent is thinking. at is where in the reply the panel is,
 // which names it.
 func steps(im images, v chat.View, calls []chat.Item, last bool, at int) block {
 	running := v.State == chat.Running
-	earlier := max(len(calls)-maxSteps, 0)
 	var rows []map[string]any
-	if earlier > 0 {
-		rows = append(rows, marked(line(fmt.Sprint(earlier, " earlier")), "", "more_outlined", "grey"))
-	}
-	for _, item := range calls[earlier:] {
+	for _, item := range calls {
 		// A call is the tool's name and what the agent says it is for, or
 		// what it was passed.
 		call := item.Tool
@@ -341,9 +341,7 @@ func panel(id, title string, open bool, elements ...map[string]any) map[string]a
 			"icon_position":       "right",
 			"icon_expanded_angle": -180,
 		},
-		"border":           map[string]any{"color": "grey", "corner_radius": "5px"},
 		"vertical_spacing": "4px",
-		"padding":          "8px 8px 8px 8px",
 		"elements":         elements,
 	}
 }

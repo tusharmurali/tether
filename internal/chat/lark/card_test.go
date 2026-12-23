@@ -149,14 +149,32 @@ func TestCard(t *testing.T) {
 		}
 	}
 
-	// A long run lists its latest steps.
+	// A long run lists all its steps, and one too long for a card carries on
+	// in the next.
 	var long []chat.Item
-	for i := range maxSteps + 5 {
+	for i := range 15 {
 		long = append(long, chat.Item{Kind: chat.Tool, Tool: fmt.Sprint("T", i), Done: true})
 	}
 	_, got := elements(t, chat.View{Items: long})
-	if len(got) != 1 || !strings.HasPrefix(got[0], "panel 15 steps (open true): (more_outlined grey) 5 earlier\n(succeed_filled green) T5\n") || !strings.HasSuffix(got[0], "\n(succeed_filled green) T14") {
+	if len(got) != 1 || !strings.HasPrefix(got[0], "panel 15 steps (open true): (succeed_filled green) T0\n") || !strings.HasSuffix(got[0], "\n(succeed_filled green) T14") {
 		t.Errorf("a long run's steps = %q", got)
+	}
+	for i := range 2 * maxElements {
+		long = append(long, chat.Item{Kind: chat.Tool, Tool: fmt.Sprint("U", i), Done: true})
+	}
+	cards, end := laid(images{}, chat.View{State: chat.Done, Items: long})
+	rows := 0
+	for _, body := range cards {
+		held := len(end)
+		for _, b := range body {
+			held, rows = held+1+b.holds, rows+b.holds
+		}
+		if held > maxElements || len(encode(chat.View{State: chat.Done}, body, end, false, false)) > maxCard {
+			t.Errorf("a card of %d elements", held)
+		}
+	}
+	if len(cards) < 2 || rows != len(long) {
+		t.Errorf("%d steps on %d cards, of %d", rows, len(cards), len(long))
 	}
 }
 
@@ -217,7 +235,7 @@ func TestStepIsPlainText(t *testing.T) {
 }
 
 // The steps are beside the answer: their panel has a small grey title and
-// arrow, and a border around it.
+// arrow.
 func TestStepIconIsTheBotsImage(t *testing.T) {
 	v := chat.View{State: chat.Running, Thinking: true, Items: []chat.Item{
 		{Kind: chat.Tool, Tool: "Bash", Done: true}, {Kind: chat.Tool, Tool: "Read", Failed: true}, {Kind: chat.Tool, Tool: "Grep"}}}
@@ -251,7 +269,7 @@ func TestStepsPanelIsSecondary(t *testing.T) {
 	for _, want := range []string{
 		`"title":{"content":"1 step","tag":"plain_text","text_color":"grey","text_size":"notation"}`,
 		`"icon":{"color":"grey","size":"16px 16px","tag":"standard_icon","token":"down-small-ccm_outlined"}`,
-		`"border":{"color":"grey","corner_radius":"5px"}`, `"padding":"8px 8px 8px 8px"`, `"vertical_spacing":"4px"`, `"vertical_align":"center"`,
+		`"vertical_spacing":"4px"`, `"vertical_align":"center"`,
 	} {
 		if !strings.Contains(c, want) {
 			t.Errorf("no %s in the card: %s", want, c)
