@@ -14,20 +14,21 @@ import (
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/text"
 
 	"github.com/tusharmurali/tether/internal/chat"
 )
 
-// A card holds this much. Lark's limit on a card is 30 KB. Measured in
-// December 2026, it also took 2,250 lines but not 2,500, whatever their
-// length.
+// A card holds this much. Lark's limits on a card are 30 KB and 200
+// elements. Measured in December 2026, it also took 2,250 lines but not
+// 2,500, whatever their length.
 const (
-	maxCard  = 30_000 // bytes of the card as it is sent
-	maxLines = 1_000  // of an answer
-	maxSteps = 10     // tool calls listed
-	maxNote  = 80     // characters of a tool call's line in the steps
-	maxSaid  = 280    // characters of a note's line in the steps
+	maxCard     = 30_000 // bytes of the card as it is sent
+	maxElements = 200    // elements of the card, those within others too
+	maxLines    = 1_000  // of what the agent wrote
+	maxSteps    = 10     // tool calls listed of those made one after another
+	maxNote     = 80     // characters of a tool call's line in the steps
 )
 
 // streams reports whether Lark is to type v's answer out as it is written.
@@ -35,29 +36,18 @@ func streams(v chat.View) bool {
 	return v.State == chat.Running && v.Settings["streaming"] == "on"
 }
 
-// answer returns what a card says in the place of the answer: text, which
-// is the answer or the part of it the card holds, and how the run ended,
-// unless a note says that.
-func answer(v chat.View, text string) string {
-	var end string
+// ending returns how the run ended, for a reply that does not say: one that
+// was stopped, or that finished without a word. A note says so itself.
+func ending(v chat.View) string {
 	switch {
 	case v.Note != "":
+		return ""
 	case v.State == chat.Stopped:
-		end = "Stopped."
-	case text != "" || v.State == chat.Running:
-	default:
-		end = "Done."
+		return "Stopped."
+	case v.State == chat.Running || v.Last() != "":
+		return ""
 	}
-	if text == "" || end == "" {
-		return text + end
-	}
-	return text + "\n\n" + end
-}
-
-// card returns the Lark card that shows v, with answer in the place of the
-// answer. Streaming writes to that element by its ID.
-func card(im images, v chat.View, answer string) string {
-	return section(im, v, answer, true, true, false)
+	return "Done."
 }
 
 // images are the images a bot shows in place of Lark's icons, each by its
@@ -66,100 +56,91 @@ type images struct {
 	done, running, failed string
 }
 
-// section returns one of the cards of a reply that takes several. The first
-// has the head: what came before the answer. The last has the tail: how the
-// run ended, and the controls. A plain one shows the answer as it was
-// written, not as Markdown.
-func section(im images, v chat.View, answer string, head, tail, plain bool) string {
+// block is one thing a reply shows: something the agent wrote, or an
+// element of the card's own.
+type block struct {
+	text    string         // Markdown the agent wrote, when there is no element
+	element map[string]any // a card element
+	holds   int            // how many elements are within it
+	bytes   int            // what it takes of a card, at most
+	answer  bool           // streaming writes to it, by its ID
+}
+
+// weigh returns b with what it takes of a card: the more of what it takes
+// as Markdown that streaming writes to, and as it was written.
+func weigh(b block) block {
+	b.bytes = 1 + max(len(encoded(render(block{text: b.text, element: b.element, answer: true}, false, false))), len(encoded(render(b, true, false))))
+	return b
+}
+
+// render returns the card element that shows b. A plain one shows what the
+// agent wrote as it was written, not as Markdown, and a blank one is
+// without the text streaming writes to.
+func render(b block, plain, blank bool) map[string]any {
+	switch {
+	case b.element != nil:
+		return b.element
+	case plain && b.text != "":
+		return map[string]any{"tag": "div", "text": map[string]any{"tag": "plain_text", "content": b.text}}
+	case b.answer && blank:
+		return map[string]any{"tag": "markdown", "element_id": "answer", "content": ""}
+	case b.answer:
+		return map[string]any{"tag": "markdown", "element_id": "answer", "content": b.text}
+	}
+	return map[string]any{"tag": "markdown", "content": b.text}
+}
+
+// encoded returns v as the JSON of a card.
+func encoded(v any) string {
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false) // a card is not a web page, and escapes count toward its size
+	enc.Encode(v)
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+// laid returns what each card of a reply holds, and what the last of them
+// ends with: how the run ended, and the controls. A reply is what the agent
+// wrote and did, in that order: each thing it wrote, and between them the
+// tool calls it made one after another, as steps. A card holds as much as
+// Lark lets it, and a reply longer than that takes several.
+func laid(im images, v chat.View) (cards [][]block, end []block) {
+	var items []chat.Item
 	tools := 0
 	for _, item := range v.Items {
 		if item.Kind == chat.Tool {
 			tools++
 		}
-	}
-	// The latest tool calls are listed.
-	earlier, called := max(tools-maxSteps, 0), 0
-	var steps []map[string]any
-	for i, item := range v.Items {
-		// A note is listed where the agent wrote it, between the tool calls.
-		if item.Kind == chat.Text && i < v.Notes() && item.Text != "" && called >= earlier {
-			steps = append(steps, line(cut(strings.Join(strings.Fields(item.Text), " "), maxSaid)))
-		}
-		if item.Kind == chat.Tool {
-			if called++; called <= earlier {
-				continue
-			}
-			// A call is the tool's name and what the agent says it is for,
-			// or what it was passed.
-			call := item.Tool
-			switch {
-			case v.Settings["inputs"] == "on":
-				call = cut(strings.TrimSpace(call+" "+item.Text), maxNote)
-			case item.Note != "":
-				call = cut(call+": "+strings.Join(strings.Fields(item.Note), " "), maxNote)
-			}
-			// How the call went is the icon before it: it returned, it has not
-			// yet, or it failed, as a call does that the run ended on.
-			image, icon, color := im.failed, "error_filled", "red"
-			switch {
-			case item.Failed:
-			case item.Done:
-				image, icon, color = im.done, "succeed_filled", "green"
-			case v.State == chat.Running:
-				image, icon, color = im.running, "loading_outlined", "grey"
-			}
-			steps = append(steps, marked(line(call), image, icon, color))
+		if item.Kind == chat.Tool || item.Text != "" {
+			items = append(items, item)
 		}
 	}
-	var elements []map[string]any
-	count := plural(tools, "step")
-	// That the agent is thinking is the last line of the steps, where what it
-	// is doing is said, or a line of its own when there are none.
-	thinking := tail && v.State == chat.Running && v.Thinking
-	if head && tools > 0 && v.Settings["steps"] != "off" {
-		if thinking {
-			steps, thinking = append(steps, marked(line("Thinking…"), im.running, "loading_outlined", "grey")), false
-		}
-		if earlier > 0 {
-			steps = append([]map[string]any{marked(line(fmt.Sprint(earlier, " earlier")), "", "more_outlined", "grey")}, steps...)
-		}
-		// Collapsed steps close when the run ends, and the panel then says how
-		// long the run took.
-		title := count
-		if v.State != chat.Running && v.Took > 0 {
-			title += " · " + v.Took.Round(time.Second).String()
-		}
-		elements = append(elements, panel(title, v.Settings["steps"] == "open" || v.State == chat.Running, steps...))
+	running, listed := v.State == chat.Running, v.Settings["steps"] != "off"
+	last := len(items) - 1
+
+	if v.Note != "" { // not Markdown
+		end = append(end, block{element: map[string]any{"tag": "div", "text": map[string]any{"tag": "plain_text", "content": v.Note}}})
 	}
-	if plain && answer != "" {
-		elements = append(elements, map[string]any{"tag": "div", "text": map[string]any{"tag": "plain_text", "content": answer}})
-	} else if answer != "" || streams(v) { // streaming writes to it
-		elements = append(elements, map[string]any{"tag": "markdown", "element_id": "answer", "content": answer})
-	}
-	note := ""
-	if tail {
-		note = v.Note
-	}
-	if note != "" { // not Markdown
-		elements = append(elements, map[string]any{"tag": "div", "text": map[string]any{"tag": "plain_text", "content": note}})
-	}
-	if tail && v.State != chat.Running && v.Settings["footer"] == "on" {
+	if !running && v.Settings["footer"] == "on" {
 		footer := []string{v.Took.Round(time.Second).String()}
 		if tools > 0 {
-			footer = append(footer, count)
+			footer = append(footer, plural(tools, "step"))
 		}
 		if v.Usage.InputTokens > 0 {
 			footer = append(footer, fmt.Sprintf("%d tokens in, %d out", v.Usage.InputTokens, v.Usage.OutputTokens))
 		}
-		elements = append(elements, line(strings.Join(footer, " · ")))
+		end = append(end, block{element: line(strings.Join(footer, " · "))})
 	}
-	if thinking {
-		elements = append(elements, marked(line("Thinking…"), im.running, "loading_outlined", "grey"))
+	// That the agent is thinking is the last line of the steps it has just
+	// taken, or a line of its own when it has just written or they are not
+	// listed.
+	if running && v.Thinking && !(listed && last >= 0 && items[last].Kind == chat.Tool) {
+		end = append(end, block{element: marked(line("Thinking…"), im.running, "loading_outlined", "grey")})
 	}
-	if tail && v.State == chat.Running && v.Stop != "" && v.Settings["stop"] != "off" {
-		elements = append(elements, button("Stop", "default", map[string]any{"stop": v.Stop}))
+	if running && v.Stop != "" && v.Settings["stop"] != "off" {
+		end = append(end, block{element: button("Stop", "default", map[string]any{"stop": v.Stop})})
 	}
-	if tail && v.Ask != "" {
+	if v.Ask != "" {
 		var columns []map[string]any
 		for _, b := range []map[string]any{
 			button("Allow", "primary", map[string]any{"ask": v.Ask, "allow": true}),
@@ -167,7 +148,118 @@ func section(im images, v chat.View, answer string, head, tail, plain bool) stri
 		} {
 			columns = append(columns, map[string]any{"tag": "column", "width": "auto", "elements": []map[string]any{b}})
 		}
-		elements = append(elements, map[string]any{"tag": "column_set", "columns": columns})
+		end = append(end, block{element: map[string]any{"tag": "column_set", "columns": columns}, holds: 4})
+	}
+
+	// Each card has room for the end, so that the last one does.
+	room, most := maxCard-len(encode(v, nil, end, false, false)), maxElements-len(end)
+	for _, b := range end {
+		most -= b.holds
+	}
+	fits := func(body []block) bool {
+		lines, held, bytes := 0, len(body), 0
+		for _, b := range body {
+			lines, held, bytes = lines+strings.Count(b.text, "\n"), held+b.holds, bytes+b.bytes
+		}
+		return lines <= maxLines && held <= most && bytes <= room
+	}
+	var body []block
+	write := func(text string) {
+		parts := split(text, func(part string) bool { return fits([]block{weigh(block{text: part})}) })
+		for _, part := range parts {
+			body = append(body, weigh(block{text: part}))
+		}
+	}
+	// How the run ended is said where the reply ends.
+	said := ending(v)
+	for i := 0; i <= last; {
+		if items[i].Kind == chat.Text {
+			if text := items[i].Text; i == last && said != "" {
+				write(text + "\n\n" + said)
+				said = ""
+			} else {
+				write(text)
+			}
+			i++
+			continue
+		}
+		calls := i
+		for i <= last && items[i].Kind == chat.Tool {
+			i++
+		}
+		if listed {
+			body = append(body, weigh(steps(im, v, items[calls:i], i > last, len(body))))
+		}
+	}
+	if said != "" {
+		write(said)
+	}
+	// Streaming writes to the last thing the agent wrote, or to where the
+	// next will be.
+	if n := len(body); n > 0 && body[n-1].element == nil {
+		body[n-1].answer = true
+	} else if streams(v) {
+		body = append(body, weigh(block{answer: true}))
+	}
+
+	var held []block
+	for _, b := range body {
+		if len(held) > 0 && !fits(append(held[:len(held):len(held)], b)) {
+			cards, held = append(cards, held), nil
+		}
+		held = append(held, b)
+	}
+	return append(cards, held), end
+}
+
+// steps returns the tool calls the agent made one after another, as a panel
+// that lists the latest of them. The last of a running reply is open, and
+// says when the agent is thinking. at is where in the reply the panel is,
+// which names it.
+func steps(im images, v chat.View, calls []chat.Item, last bool, at int) block {
+	running := v.State == chat.Running
+	earlier := max(len(calls)-maxSteps, 0)
+	var rows []map[string]any
+	if earlier > 0 {
+		rows = append(rows, marked(line(fmt.Sprint(earlier, " earlier")), "", "more_outlined", "grey"))
+	}
+	for _, item := range calls[earlier:] {
+		// A call is the tool's name and what the agent says it is for, or
+		// what it was passed.
+		call := item.Tool
+		switch {
+		case v.Settings["inputs"] == "on":
+			call = cut(strings.TrimSpace(call+" "+item.Text), maxNote)
+		case item.Note != "":
+			call = cut(call+": "+strings.Join(strings.Fields(item.Note), " "), maxNote)
+		}
+		// How the call went is the icon before it: it returned, it has not
+		// yet, or it failed, as a call does that the run ended on.
+		image, icon, color := im.failed, "error_filled", "red"
+		switch {
+		case item.Failed:
+		case item.Done:
+			image, icon, color = im.done, "succeed_filled", "green"
+		case running:
+			image, icon, color = im.running, "loading_outlined", "grey"
+		}
+		rows = append(rows, marked(line(call), image, icon, color))
+	}
+	if last && running && v.Thinking {
+		rows = append(rows, marked(line("Thinking…"), im.running, "loading_outlined", "grey"))
+	}
+	return block{holds: len(rows), element: panel(fmt.Sprint("steps", at), plural(len(calls), "step"),
+		v.Settings["steps"] == "open" || last && running, rows...)}
+}
+
+// encode returns the Lark card that shows body and then end. A plain one
+// shows what the agent wrote as it was written, not as Markdown. A blank
+// one is the card without the text streaming writes to: two cards that are
+// the same blank differ in that text alone.
+func encode(v chat.View, body, end []block, plain, blank bool) string {
+	var elements []map[string]any
+	for _, b := range append(body[:len(body):len(body)], end...) {
+		elements = append(elements, render(b, plain, blank))
 	}
 	// A card is as wide as the chat, so that a table or a line of code has
 	// the room the chat has.
@@ -175,17 +267,13 @@ func section(im images, v chat.View, answer string, head, tail, plain bool) stri
 	// Left to itself, Lark writes the card's line in the list of chats from the
 	// first words in the card, which are a panel's title when it has a panel.
 	// Lark says there that a streaming card is being written. The line is one
-	// line of plain text, so it is the answer's text without its Markdown and
-	// on one line. It is the end of the answer, which is what the run came to.
+	// line of plain text, so it is the last of what the agent wrote without
+	// its Markdown and on one line.
 	if !streams(v) {
-		said := words(cmp.Or(v.Last(), answer))
+		said := words(cmp.Or(v.Last(), ending(v)))
 		config["summary"] = map[string]any{"content": cut(strings.Join(strings.Fields(cmp.Or(said, v.Note)), " "), 120)}
 	}
-	var b strings.Builder
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false) // a card is not a web page, and escapes count toward its size
-	enc.Encode(map[string]any{"schema": "2.0", "config": config, "body": map[string]any{"elements": elements}})
-	return strings.TrimSuffix(b.String(), "\n")
+	return encoded(map[string]any{"schema": "2.0", "config": config, "body": map[string]any{"elements": elements}})
 }
 
 // words returns the text of a piece of Markdown: what a reader of it
@@ -193,7 +281,7 @@ func section(im images, v chat.View, answer string, head, tail, plain bool) stri
 func words(markdown string) string {
 	source := []byte(markdown)
 	var b strings.Builder
-	ast.Walk(goldmark.DefaultParser().Parse(text.NewReader(source)), func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+	ast.Walk(goldmark.New(goldmark.WithExtensions(extension.Table)).Parser().Parse(text.NewReader(source)), func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		switch n := n.(type) {
 		case *ast.Text:
 			if entering {
@@ -243,9 +331,9 @@ func marked(l map[string]any, image, icon, color string) map[string]any {
 // panel returns a card element that opens and closes over others. Lark
 // knows it by its ID as the card changes, and so leaves it as the reader has
 // it, open or closed.
-func panel(title string, open bool, elements ...map[string]any) map[string]any {
+func panel(id, title string, open bool, elements ...map[string]any) map[string]any {
 	return map[string]any{
-		"tag": "collapsible_panel", "element_id": "steps", "expanded": open,
+		"tag": "collapsible_panel", "element_id": id, "expanded": open,
 		"header": map[string]any{
 			"title":               map[string]any{"tag": "plain_text", "content": title, "text_size": "notation", "text_color": "grey"},
 			"vertical_align":      "center",
@@ -293,32 +381,31 @@ type reply struct {
 	typing bool                       // the card is in Lark's streaming mode
 }
 
-// Update shows v. An answer too long for one card is shown a card's worth at
+// Update shows v. A reply too long for one card is shown a card's worth at
 // a time while it is being written, and in full across several cards once it
 // is finished. Lark refuses a card for some of what Markdown can say, such
-// as an image it was not given; a finished answer it refuses is shown as it
+// as an image it was not given; a finished card it refuses is shown as it
 // was written.
 func (r *reply) Update(ctx context.Context, v chat.View) error {
-	parts := split(v.Text(), func(part string) bool {
-		return strings.Count(part, "\n") <= maxLines && len(card(r.c.images, v, answer(v, part))) <= maxCard
-	})
-	if v.State == chat.Running {
-		parts = parts[len(parts)-1:]
-	}
-	// How the run ended is said where the answer ends: on the last card.
-	last := len(parts) - 1
-	parts[last] = answer(v, parts[last])
-	// frame is the card without its answer: two cards with one frame differ
-	// in their answers alone.
+	cards, end := laid(r.c.images, v)
 	final := v.State != chat.Running
-	if err := r.written(final, func(plain bool) error {
-		return r.show(ctx, final, streams(v), section(r.c.images, v, parts[0], true, last == 0, plain), section(r.c.images, v, "", true, last == 0, false), parts[0])
-	}); err != nil {
-		return err
+	if !final {
+		cards = cards[len(cards)-1:]
 	}
-	for i, part := range parts[1:] {
+	for i, body := range cards {
+		ends := end
+		if i < len(cards)-1 {
+			ends = nil
+		}
 		if err := r.written(final, func(plain bool) error {
-			return r.send(section(r.c.images, v, part, false, i+1 == last, plain))
+			if i > 0 {
+				return r.send(encode(v, body, ends, plain, false))
+			}
+			answer := ""
+			if n := len(body); n > 0 && body[n-1].answer {
+				answer = body[n-1].text
+			}
+			return r.show(ctx, final, streams(v), encode(v, body, ends, plain, false), encode(v, body, ends, false, true), answer)
 		}); err != nil {
 			return err
 		}

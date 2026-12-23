@@ -14,8 +14,6 @@ import (
 //	bots       which messages from other bots are answered
 //	steps      whether a reply lists the agent's tool calls, and whether the
 //	           list closes when the run ends
-//	notes      whether what the agent wrote on the way to its answer is
-//	           listed with the steps or is part of the answer
 //	inputs     whether each tool call is listed with what the agent passed it,
 //	           not with what the agent says it is for
 //	footer     whether a finished reply says how long the run took and what
@@ -26,7 +24,6 @@ var Settings = map[string][]string{
 	"respond":   {"mention", "always", "never"},
 	"bots":      {"ignore", "mention"},
 	"steps":     {"collapsed", "open", "off"},
-	"notes":     {"steps", "answer"},
 	"inputs":    {"off", "on"},
 	"footer":    {"off", "on"},
 	"streaming": {"on", "off"},
@@ -168,22 +165,12 @@ func (v View) Empty() bool {
 	return true
 }
 
-// Text returns the answer, a blank line between its parts: the last of what
-// the agent wrote, or all of it when the notes are part of the answer.
-func (v View) Text() string { return text(v.Items[v.Notes():]) }
+// Text returns all the agent wrote, a blank line between its parts.
+func (v View) Text() string { return text(v.Items) }
 
 // Last returns the last of what the agent wrote: what it wrote since the tool
 // calls before it.
 func (v View) Last() string { return text(v.Items[v.last():]) }
-
-// Notes returns how many of v.Items come before the answer. What the agent
-// wrote among them are its notes on the way, which are listed with the steps.
-func (v View) Notes() int {
-	if v.Settings["notes"] == "answer" {
-		return 0
-	}
-	return v.last()
-}
 
 // last returns where in v.Items the last of what the agent wrote starts.
 func (v View) last() int {
