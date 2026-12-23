@@ -335,14 +335,10 @@ func panel(id, title string, open bool, elements ...map[string]any) map[string]a
 	return map[string]any{
 		"tag": "collapsible_panel", "element_id": id, "expanded": open,
 		"header": map[string]any{
-			"title":               map[string]any{"tag": "plain_text", "content": title, "text_size": "notation", "text_color": "grey"},
-			"vertical_align":      "center",
-			"icon":                map[string]any{"tag": "standard_icon", "token": "down-small-ccm_outlined", "color": "grey", "size": "16px 16px"},
-			"icon_position":       "right",
-			"icon_expanded_angle": -180,
+			"title": map[string]any{"tag": "plain_text", "content": title, "text_size": "notation", "text_color": "grey"},
+			"icon":  map[string]any{"tag": "standard_icon", "token": "down-small-ccm_outlined", "color": "grey"},
 		},
-		"vertical_spacing": "4px",
-		"elements":         elements,
+		"elements": elements,
 	}
 }
 

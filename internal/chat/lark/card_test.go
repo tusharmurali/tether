@@ -268,11 +268,16 @@ func TestStepsPanelIsSecondary(t *testing.T) {
 	c := card(images{}, v)
 	for _, want := range []string{
 		`"title":{"content":"1 step","tag":"plain_text","text_color":"grey","text_size":"notation"}`,
-		`"icon":{"color":"grey","size":"16px 16px","tag":"standard_icon","token":"down-small-ccm_outlined"}`,
-		`"vertical_spacing":"4px"`, `"vertical_align":"center"`,
+		`"icon":{"color":"grey","tag":"standard_icon","token":"down-small-ccm_outlined"}`,
 	} {
 		if !strings.Contains(c, want) {
 			t.Errorf("no %s in the card: %s", want, c)
+		}
+	}
+	// The rest of how a panel looks is left to Lark.
+	for _, not := range []string{"border", "padding", "vertical_spacing", "icon_position", "icon_expanded_angle", "size"} {
+		if strings.Contains(c, `"`+not+`":`) {
+			t.Errorf("the panel sets %s: %s", not, c)
 		}
 	}
 }
