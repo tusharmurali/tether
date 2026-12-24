@@ -1181,6 +1181,22 @@ func TestAgentIsToldWhatItsThreadSaidBefore(t *testing.T) {
 	}
 }
 
+func TestAgentIsSentWhatForwardedMessagesAttach(t *testing.T) {
+	f := start(t, filepath.Join(t.TempDir(), "db"))
+	defer f.stop()
+	f.chat.detail = chat.Detail{Sender: "Ana", Forwarded: []chat.Quote{
+		{Sender: "Sam", Text: "see"}, {Sender: "Cy", Files: []string{"/media/m1/shot.png"}}}}
+
+	f.chat.in <- chat.Message{ID: "m1", ChatID: "chat", SenderID: "ou_ana", Direct: true, Forwarded: true}
+	f.chat.reply(t, 1)
+	if sent := f.agent.session(0).sent(); len(sent) != 1 || !strings.Contains(sent[0], "> Sam: see\n> Cy: \n> [Attached: /media/m1/shot.png]\n") {
+		t.Errorf("the agent was sent %q", sent)
+	}
+	if files := f.agent.session(0).attached(); !slices.Equal(files, []string{"/media/m1/shot.png"}) {
+		t.Errorf("the agent was sent the files %q", files)
+	}
+}
+
 func TestAgentIsToldWhatAMessageRefersTo(t *testing.T) {
 	f := start(t, filepath.Join(t.TempDir(), "db"))
 	defer f.stop()

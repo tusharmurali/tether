@@ -97,8 +97,9 @@ func (c *Chat) Detail(ctx context.Context, m chat.Message, dir string) chat.Deta
 				return err
 			}
 			q, files := c.quote(items[0])
-			q.Text += lines(c.carried(items))
-			q.Files, err = c.save(ctx, m.ReplyTo, files, dir)
+			quotes, theirs := c.carried(items)
+			q.Text += lines(quotes)
+			q.Files, err = c.save(ctx, m.ReplyTo, slices.Concat(files, slices.Concat(theirs...)), dir)
 			d.ReplyTo = &q
 			return err
 		})
@@ -106,7 +107,16 @@ func (c *Chat) Detail(ctx context.Context, m chat.Message, dir string) chat.Deta
 	if m.Forwarded {
 		try("forwarded messages", func() error {
 			items, err := c.fetch(ctx, m.ID)
-			d.Forwarded = c.carried(items)
+			if err != nil {
+				return err
+			}
+			quotes, theirs := c.carried(items)
+			for i := range quotes {
+				if quotes[i].Files, err = c.save(ctx, m.ID, theirs[i], dir); err != nil {
+					break
+				}
+			}
+			d.Forwarded = quotes
 			return err
 		})
 	}
@@ -135,7 +145,8 @@ func (c *Chat) History(ctx context.Context, chatID, threadID string, n int) ([]c
 			if err != nil {
 				return nil, err
 			}
-			q.Text = lines(c.carried(items))
+			carried, _ := c.carried(items)
+			q.Text = lines(carried)
 		}
 		quotes = append(quotes, q)
 	}
@@ -160,21 +171,19 @@ func (c *Chat) fetch(ctx context.Context, id string) ([]*larkim.Message, error) 
 }
 
 // carried converts the messages a forwarded message carries, which Lark
-// returns after it.
-func (c *Chat) carried(items []*larkim.Message) []chat.Quote {
+// returns after it, and the attachments of each, unfetched. Lark gives those
+// out by the ID of the message that carries them, not by their own.
+func (c *Chat) carried(items []*larkim.Message) ([]chat.Quote, [][]chat.File) {
 	var quotes []chat.Quote
+	var files [][]chat.File
 	for _, item := range items {
 		if larkcore.StringValue(item.UpperMessageId) == "" {
 			continue // the message that carries the rest
 		}
-		// Lark does not give out a forwarded message's attachments.
-		q, files := c.quote(item)
-		if len(files) > 0 {
-			q.Text = strings.TrimSpace(q.Text + " [" + plural(len(files), "attachment") + ", which cannot be read]")
-		}
-		quotes = append(quotes, q)
+		q, theirs := c.quote(item)
+		quotes, files = append(quotes, q), append(files, theirs)
 	}
-	return quotes
+	return quotes, files
 }
 
 // lines writes messages one to a line, each after its sender, as the text of

@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -86,15 +85,20 @@ func TestDetailAndHistory(t *testing.T) {
 	if b, _ := os.ReadFile(quoted); string(b) != "bytes of file_7 in om_old" {
 		t.Errorf("the quoted file holds %q", b)
 	}
-	// The carrier is left out, and a forwarded attachment is named as unreadable.
-	if f := d.Forwarded; len(f) != 2 || f[0].Sender != "Ben" || f[0].Text != "first" ||
-		f[1].Sender != "Cy" || !strings.Contains(f[1].Text, "1 attachment, which cannot be read") {
+	// The carrier is left out, and a forwarded attachment is fetched by the
+	// carrier's ID, the only one Lark gives it out by.
+	carried := filepath.Join(dir, "om_new", "img_9")
+	if f := d.Forwarded; len(f) != 2 || f[0].Sender != "Ben" || f[0].Text != "first" || len(f[0].Files) != 0 ||
+		f[1].Sender != "Cy" || len(f[1].Files) != 1 || f[1].Files[0] != carried {
 		t.Errorf("forwarded = %+v", f)
+	}
+	if b, _ := os.ReadFile(carried); string(b) != "bytes of img_9 in om_new" {
+		t.Errorf("the forwarded file holds %q", b)
 	}
 
 	// A reply to a forwarded message quotes what that message carries.
 	if q := c.Detail(ctx, chat.Message{ID: "om_r", ReplyTo: "om_new", Direct: true}, dir).ReplyTo; q == nil ||
-		q.Sender != "Ana" || q.Text != "Ben: first\nCy: [1 attachment, which cannot be read]" {
+		q.Sender != "Ana" || q.Text != "Ben: first\nCy:" || len(q.Files) != 1 || q.Files[0] != carried {
 		t.Errorf("the forwarded message replied to = %+v", q)
 	}
 
@@ -110,7 +114,7 @@ func TestDetailAndHistory(t *testing.T) {
 
 	// History comes back oldest first, a forwarded message as what it carries.
 	h, err := c.History(ctx, "oc_1", "omt_1", 2)
-	if err != nil || len(h) != 2 || h[0].Text != "Ben: first\nCy: [1 attachment, which cannot be read]" || h[0].Sender != "Ana" || h[1].Text != "newer" || h[0].At.IsZero() {
+	if err != nil || len(h) != 2 || h[0].Text != "Ben: first\nCy:" || h[0].Sender != "Ana" || h[1].Text != "newer" || h[0].At.IsZero() {
 		t.Errorf("history = %+v, %v", h, err)
 	}
 }

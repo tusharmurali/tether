@@ -15,7 +15,8 @@ import (
 const earlier = 20
 
 // inContext returns a chat message's text as the agent is to read it, and
-// where its attachments and those of the message it replies to were saved.
+// where its attachments, and those of the message it replies to and of the
+// messages it forwards, were saved.
 // The text comes after who sent it, when and where, with the IDs the chat
 // knows each by, and the message it replies to. A command for the agent is
 // passed as it is, for the agent reads one only at the start of a message.
@@ -55,6 +56,9 @@ func (a *actor) inContext(ctx context.Context, msg chat.Message, text string) (s
 	}
 	if d.ReplyTo != nil {
 		files = slices.Concat(d.ReplyTo.Files, files)
+	}
+	for _, q := range d.Forwarded {
+		files = append(files, q.Files...)
 	}
 	return compose(text, msg, d, before, a.m.cfg().Location), files
 }
