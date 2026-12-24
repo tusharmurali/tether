@@ -165,17 +165,49 @@ func TestCard(t *testing.T) {
 	cards, end := laid(images{}, chat.View{State: chat.Done, Items: long})
 	rows := 0
 	for _, body := range cards {
-		held := len(end)
-		for _, b := range body {
-			held, rows = held+1+b.holds, rows+b.holds
+		for _, plain := range []bool{false, true} {
+			c := encode(chat.View{State: chat.Done}, body, end, plain, false)
+			if held := counted(t, c); held > maxElements || len(c) > maxCard {
+				t.Errorf("a card of %d elements and %d bytes", held, len(c))
+			}
 		}
-		if held > maxElements || len(encode(chat.View{State: chat.Done}, body, end, false, false)) > maxCard {
-			t.Errorf("a card of %d elements", held)
+		for _, b := range body {
+			rows += len(b.element["elements"].([]map[string]any))
 		}
 	}
 	if len(cards) < 2 || rows != len(long) {
 		t.Errorf("%d steps on %d cards, of %d", rows, len(cards), len(long))
 	}
+}
+
+// counted returns how many elements a card is to Lark, which counts as one
+// everything that has a tag: creating a card of 66 lines that each have a
+// text and an icon succeeds, and of 67 fails.
+func counted(t *testing.T, card string) int {
+	t.Helper()
+	var v any
+	if err := json.Unmarshal([]byte(card), &v); err != nil {
+		t.Fatal(err)
+	}
+	var count func(any) int
+	count = func(v any) int {
+		n := 0
+		switch v := v.(type) {
+		case map[string]any:
+			if _, ok := v["tag"]; ok {
+				n++
+			}
+			for _, within := range v {
+				n += count(within)
+			}
+		case []any:
+			for _, within := range v {
+				n += count(within)
+			}
+		}
+		return n
+	}
+	return count(v)
 }
 
 // A reply is what the agent wrote and did, in that order: what it wrote
@@ -209,15 +241,15 @@ func TestLongReplyTakesSeveralCards(t *testing.T) {
 	}
 	var wrote []string
 	for i, body := range cards {
-		held := len(body)
 		for _, b := range body {
-			held += b.holds
 			if b.element == nil {
 				wrote = append(wrote, b.text)
 			}
 		}
-		if c := encode(v, body, end, false, false); len(c) > maxCard || held > maxElements {
-			t.Errorf("card %d: %d bytes, %d elements", i, len(c), held)
+		for _, plain := range []bool{false, true} {
+			if c := encode(v, body, end, plain, false); len(c) > maxCard || counted(t, c) > maxElements {
+				t.Errorf("card %d: %d bytes, %d elements", i, len(c), counted(t, c))
+			}
 		}
 	}
 	if len(wrote) != 300 || wrote[0] != "Step 0." || wrote[299] != "Step 299." || !slices.IsSortedFunc(wrote, func(a, b string) int { return len(a) - len(b) }) {

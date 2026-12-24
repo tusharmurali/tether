@@ -21,11 +21,12 @@ import (
 )
 
 // A card holds this much. Lark's limits on a card are 30 KB and 200
-// elements. Measured in December 2026, it also took 2,250 lines but not
-// 2,500, whatever their length.
+// elements, and it counts as one everything that has a tag: a line's text
+// and its icon as well as the line. Measured in December 2026, it also took
+// 2,250 lines but not 2,500, whatever their length.
 const (
 	maxCard     = 30_000 // bytes of the card as it is sent
-	maxElements = 200    // elements of the card, those within others too
+	maxElements = 200    // elements of the card, as Lark counts them
 	maxLines    = 1_000  // of what the agent wrote
 	maxNote     = 80     // characters of a tool call's line in the steps
 )
@@ -60,7 +61,7 @@ type images struct {
 type block struct {
 	text    string         // Markdown the agent wrote, when there is no element
 	element map[string]any // a card element
-	holds   int            // how many elements are within it
+	holds   int            // how many elements it is, as Lark counts them
 	bytes   int            // what it takes of a card, at most
 	answer  bool           // streaming writes to it, by its ID
 }
@@ -68,8 +69,30 @@ type block struct {
 // weigh returns b with what it takes of a card: the more of what it takes
 // as Markdown that streaming writes to, and as it was written.
 func weigh(b block) block {
-	b.bytes = 1 + max(len(encoded(render(block{text: b.text, element: b.element, answer: true}, false, false))), len(encoded(render(b, true, false))))
+	marked, plain := render(block{text: b.text, element: b.element, answer: true}, false, false), render(b, true, false)
+	b.bytes = 1 + max(len(encoded(marked)), len(encoded(plain)))
+	b.holds = max(tagged(marked), tagged(plain))
 	return b
+}
+
+// tagged returns how many elements v is to Lark: everything in it that has
+// a tag.
+func tagged(v any) int {
+	n := 0
+	switch v := v.(type) {
+	case map[string]any:
+		if _, ok := v["tag"]; ok {
+			n++
+		}
+		for _, within := range v {
+			n += tagged(within)
+		}
+	case []map[string]any:
+		for _, within := range v {
+			n += tagged(within)
+		}
+	}
+	return n
 }
 
 // render returns the card element that shows b. A plain one shows what the
@@ -148,16 +171,16 @@ func laid(im images, v chat.View) (cards [][]block, end []block) {
 		} {
 			columns = append(columns, map[string]any{"tag": "column", "width": "auto", "elements": []map[string]any{b}})
 		}
-		end = append(end, block{element: map[string]any{"tag": "column_set", "columns": columns}, holds: 4})
+		end = append(end, block{element: map[string]any{"tag": "column_set", "columns": columns}})
 	}
 
 	// Each card has room for the end, so that the last one does.
-	room, most := maxCard-len(encode(v, nil, end, false, false)), maxElements-len(end)
+	room, most := maxCard-len(encode(v, nil, end, false, false)), maxElements
 	for _, b := range end {
-		most -= b.holds
+		most -= tagged(b.element)
 	}
 	fits := func(body []block) bool {
-		lines, held, bytes := 0, len(body), 0
+		lines, held, bytes := 0, 0, 0
 		for _, b := range body {
 			lines, held, bytes = lines+strings.Count(b.text, "\n"), held+b.holds, bytes+b.bytes
 		}
@@ -235,7 +258,7 @@ func steps(im images, v chat.View, calls []chat.Item, last bool, at int) block {
 		}
 		rows = append(rows, marked(line(call), image, icon, color))
 	}
-	return block{holds: len(rows), element: panel(fmt.Sprint("steps", at), fmt.Sprintf("Tools (%d)", len(calls)),
+	return block{element: panel(fmt.Sprint("steps", at), fmt.Sprintf("Tools (%d)", len(calls)),
 		v.Settings["steps"] == "open" || last && running, rows...)}
 }
 
