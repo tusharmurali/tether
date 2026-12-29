@@ -122,10 +122,12 @@ func encoded(v any) string {
 }
 
 // laid returns what each card of a reply holds, and what the last of them
-// ends with: how the run ended, and the controls. A reply is what the agent
-// wrote and did, in that order: each thing it wrote, and between them the
-// tool calls it made one after another, as steps. A card holds as much as
-// Lark lets it, and a reply longer than that takes several.
+// ends with: how the run ended, and the controls. A reply is the steps the
+// agent took and then its answer. The answer is what it wrote after its
+// last tool call, which is what the agent's own result is. The steps are
+// the tool calls before that and what it wrote between them, in order. A
+// card holds as much as Lark lets it, and a reply longer than that takes
+// several.
 func laid(im images, v chat.View) (cards [][]block, end []block) {
 	var items []chat.Item
 	tools := 0
@@ -193,24 +195,49 @@ func laid(im images, v chat.View) (cards [][]block, end []block) {
 			body = append(body, weigh(block{text: part}))
 		}
 	}
-	for i := 0; i <= last; {
-		if items[i].Kind == chat.Text {
-			write(items[i].Text)
-			i++
-			continue
+	answer := 0
+	for i, item := range items {
+		if item.Kind == chat.Tool {
+			answer = i + 1
 		}
-		calls := i
-		for i <= last && items[i].Kind == chat.Tool {
-			i++
+	}
+	if listed {
+		// A row of the steps: a tool call, or what the agent wrote.
+		type row struct {
+			element map[string]any
+			call    bool
 		}
-		// Calls made one after another are one group, or as many as a card
-		// holds.
-		for listed && calls < i {
-			group := func(n int) block { return weigh(steps(im, v, items[calls:calls+n], calls+n > last, len(body))) }
-			n := max(sort.Search(i-calls, func(n int) bool { return !fits([]block{group(n + 1)}) }), 1)
-			body = append(body, group(n))
-			calls += n
+		group := func(rows []row, open bool) block {
+			calls := 0
+			var elements []map[string]any
+			for _, r := range rows {
+				elements = append(elements, r.element)
+				if r.call {
+					calls++
+				}
+			}
+			return weigh(block{element: panel(fmt.Sprint("steps", len(body)), fmt.Sprintf("Tools (%d)", calls), open, elements...)})
 		}
+		var rows []row
+		for _, item := range items[:answer] {
+			if item.Kind == chat.Tool {
+				rows = append(rows, row{step(im, v, item), true})
+				continue
+			}
+			for _, part := range split(item.Text, func(part string) bool { return fits([]block{group([]row{{element: note(part)}}, false)}) }) {
+				rows = append(rows, row{element: note(part)})
+			}
+		}
+		// The steps are one group, or as many as it takes for a card to hold
+		// each. The last is open while the agent has written nothing after it.
+		for len(rows) > 0 {
+			n := max(sort.Search(len(rows), func(n int) bool { return !fits([]block{group(rows[:n+1], false)}) }), 1)
+			body = append(body, group(rows[:n], v.Settings["steps"] == "open" || running && n == len(rows) && answer > last))
+			rows = rows[n:]
+		}
+	}
+	for _, item := range items[answer:] {
+		write(item.Text)
 	}
 	// Streaming writes to the last thing the agent wrote, or to where the
 	// next will be.
@@ -230,36 +257,34 @@ func laid(im images, v chat.View) (cards [][]block, end []block) {
 	return append(cards, held), end
 }
 
-// steps returns the tool calls the agent made one after another, as a panel
-// that lists them. The last of a running reply is open. at is where in the
-// reply the panel is, which names it.
-func steps(im images, v chat.View, calls []chat.Item, last bool, at int) block {
-	running := v.State == chat.Running
-	var rows []map[string]any
-	for _, item := range calls {
-		// A call is the tool's name and what the agent says it is for, or
-		// what it was passed.
-		call := item.Tool
-		switch {
-		case v.Settings["inputs"] == "on":
-			call = cut(strings.TrimSpace(call+" "+item.Text), maxNote)
-		case item.Note != "":
-			call = cut(call+": "+strings.Join(strings.Fields(item.Note), " "), maxNote)
-		}
-		// How the call went is the icon before it: it returned, it has not
-		// yet, or it failed, as a call does that the run ended on.
-		image, icon, color := im.failed, "error_filled", "red"
-		switch {
-		case item.Failed:
-		case item.Done:
-			image, icon, color = im.done, "succeed_filled", "green"
-		case running:
-			image, icon, color = im.running, "loading_outlined", "grey"
-		}
-		rows = append(rows, marked(line(call), image, icon, color))
+// step returns the line of the steps that shows a tool call.
+func step(im images, v chat.View, item chat.Item) map[string]any {
+	// A call is the tool's name and what the agent says it is for, or what
+	// it was passed.
+	call := item.Tool
+	switch {
+	case v.Settings["inputs"] == "on":
+		call = cut(strings.TrimSpace(call+" "+item.Text), maxNote)
+	case item.Note != "":
+		call = cut(call+": "+strings.Join(strings.Fields(item.Note), " "), maxNote)
 	}
-	return block{element: panel(fmt.Sprint("steps", at), fmt.Sprintf("Tools (%d)", len(calls)),
-		v.Settings["steps"] == "open" || last && running, rows...)}
+	// How the call went is the icon before it: it returned, it has not yet,
+	// or it failed, as a call does that the run ended on.
+	image, icon, color := im.failed, "error_filled", "red"
+	switch {
+	case item.Failed:
+	case item.Done:
+		image, icon, color = im.done, "succeed_filled", "green"
+	case v.State == chat.Running:
+		image, icon, color = im.running, "loading_outlined", "grey"
+	}
+	return marked(line(call), image, icon, color)
+}
+
+// note returns the line of the steps that shows what the agent wrote
+// between its tool calls, in the small type of the steps.
+func note(text string) map[string]any {
+	return map[string]any{"tag": "markdown", "content": text, "text_size": "notation"}
 }
 
 // encode returns the Lark card that shows body and then end. A plain one

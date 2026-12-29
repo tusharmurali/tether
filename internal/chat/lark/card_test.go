@@ -110,31 +110,30 @@ func TestCard(t *testing.T) {
 		"nothing yet, not streaming": {chat.View{Stop: "chat"}, false, []string{"button: Stop"}},
 		"nothing yet, stop off":      {chat.View{Stop: "chat", Settings: map[string]string{"stop": "off"}}, false, nil},
 		"under way": {chat.View{Stop: "chat", Settings: on, Items: items}, true, []string{
-			"markdown: Looking.", "panel Tools (3) (open true): (succeed_filled green) Bash {\"command\":\"ls\"}\n(error_filled red) Read {\"file_path\":\"" + strings.Repeat("a", 61) + "…\n(loading_outlined grey) Grep {}",
+			"panel Tools (3) (open true): Looking.\n(succeed_filled green) Bash {\"command\":\"ls\"}\n(error_filled red) Read {\"file_path\":\"" + strings.Repeat("a", 61) + "…\n(loading_outlined grey) Grep {}",
 			"markdown: Two files.", "button: Stop",
 		}},
 		"under way, inputs off": {chat.View{Settings: map[string]string{"inputs": "off"}, Items: items}, false, []string{
-			"markdown: Looking.", "panel Tools (3) (open false): (succeed_filled green) Bash: List the files\n(error_filled red) Read\n(loading_outlined grey) Grep", "markdown: Two files.",
+			"panel Tools (3) (open false): Looking.\n(succeed_filled green) Bash: List the files\n(error_filled red) Read\n(loading_outlined grey) Grep", "markdown: Two files.",
 		}},
 		"in its steps": {chat.View{Items: items[:4]}, false, []string{
-			"markdown: Looking.", "panel Tools (3) (open true): (succeed_filled green) Bash: List the files\n(error_filled red) Read\n(loading_outlined grey) Grep",
+			"panel Tools (3) (open true): Looking.\n(succeed_filled green) Bash: List the files\n(error_filled red) Read\n(loading_outlined grey) Grep",
 		}},
 		"thinking": {chat.View{Stop: "chat", Thinking: true, Items: items[:1]}, false, []string{"markdown: Looking.", "div: (loading_outlined grey) Thinking…", "button: Stop"}},
 		"thinking after a step": {chat.View{Stop: "chat", Thinking: true, Items: items[:2]}, false, []string{
-			"markdown: Looking.", "panel Tools (1) (open true): (succeed_filled green) Bash: List the files", "div: (loading_outlined grey) Thinking…", "button: Stop"}},
+			"panel Tools (1) (open true): Looking.\n(succeed_filled green) Bash: List the files", "div: (loading_outlined grey) Thinking…", "button: Stop"}},
 		"thinking after a step, steps off": {chat.View{Thinking: true, Settings: map[string]string{"steps": "off"}, Items: items[:2]}, false, []string{
-			"markdown: Looking.", "div: (loading_outlined grey) Thinking…"}},
+			"div: (loading_outlined grey) Thinking…"}},
 		"stopped in a step": {chat.View{State: chat.Stopped, Thinking: true, Items: items[3:4]}, false, []string{
 			"panel Tools (1) (open false): (error_filled red) Grep", "div: Stopped."}},
-		"under way, steps off": {chat.View{Settings: map[string]string{"steps": "off"}, Items: items}, false, []string{"markdown: Looking.", "markdown: Two files."}},
+		"under way, steps off": {chat.View{Settings: map[string]string{"steps": "off"}, Items: items}, false, []string{"markdown: Two files."}},
 		"finished": {chat.View{State: chat.Done, Stop: "chat", Settings: on, Items: items[:2], Took: 83400 * time.Millisecond,
 			Usage: chat.Usage{InputTokens: 45200, OutputTokens: 310}}, false, []string{
-			"markdown: Looking.",
-			"panel Tools (1) (open true): (succeed_filled green) Bash {\"command\":\"ls\"}",
+			"panel Tools (1) (open true): Looking.\n(succeed_filled green) Bash {\"command\":\"ls\"}",
 			"div: 1m23s · 1 tool · 45200 tokens in, 310 out",
 		}},
 		"finished, steps collapsed": {chat.View{State: chat.Done, Settings: map[string]string{"steps": "collapsed"}, Items: items[:2]}, false, []string{
-			"markdown: Looking.", "panel Tools (1) (open false): (succeed_filled green) Bash: List the files"}},
+			"panel Tools (1) (open false): Looking.\n(succeed_filled green) Bash: List the files"}},
 		"finished, footer off":   {chat.View{State: chat.Done, Items: items[:1], Took: time.Second}, false, []string{"markdown: Looking."}},
 		"finished with no words": {chat.View{State: chat.Done}, false, []string{"div: Done."}},
 		"stopped":                {chat.View{State: chat.Stopped, Items: items[:1]}, false, []string{"markdown: Looking.", "div: Stopped."}},
@@ -210,21 +209,26 @@ func counted(t *testing.T, card string) int {
 	return count(v)
 }
 
-// A reply is what the agent wrote and did, in that order: what it wrote
-// stays where it wrote it, between the steps it took before and after.
-func TestReplyIsInTheOrderItWasWritten(t *testing.T) {
+// The answer is what the agent wrote after its last tool call. What it
+// wrote before that is among its steps, where it wrote it.
+func TestAnswerIsWhatFollowsTheLastToolCall(t *testing.T) {
 	bash := chat.Item{Kind: chat.Tool, Tool: "Bash", Done: true}
 	v := chat.View{State: chat.Done, Items: []chat.Item{{Text: "First:"}, bash, bash, {Text: "Then:"}, bash, {Text: "Done it."}}}
 	c := card(images{}, v)
 	if _, got := parts(t, c); !reflect.DeepEqual(got, []string{
-		"markdown: First:", "panel Tools (2) (open false): (succeed_filled green) Bash\n(succeed_filled green) Bash",
-		"markdown: Then:", "panel Tools (1) (open false): (succeed_filled green) Bash", "markdown: Done it.",
+		"panel Tools (3) (open false): First:\n(succeed_filled green) Bash\n(succeed_filled green) Bash\nThen:\n(succeed_filled green) Bash",
+		"markdown: Done it.",
 	}) {
 		t.Errorf("the card: %q", got)
 	}
-	// Each panel has an ID of its own.
-	if !strings.Contains(c, `"element_id":"steps1"`) || !strings.Contains(c, `"element_id":"steps3"`) {
-		t.Errorf("the panels' IDs: %s", c)
+	// What it wrote among its steps is Markdown in their small type.
+	if want := `{"content":"Then:","tag":"markdown","text_size":"notation"}`; !strings.Contains(c, want) {
+		t.Errorf("no %s in the card: %s", want, c)
+	}
+	// A run that ends on a tool call has no answer.
+	v.Items = v.Items[:5]
+	if _, got := parts(t, card(images{}, v)); len(got) != 1 || !strings.HasPrefix(got[0], "panel Tools (3)") {
+		t.Errorf("a run that ends on a tool call: %q", got)
 	}
 }
 
@@ -242,8 +246,10 @@ func TestLongReplyTakesSeveralCards(t *testing.T) {
 	var wrote []string
 	for i, body := range cards {
 		for _, b := range body {
-			if b.element == nil {
-				wrote = append(wrote, b.text)
+			for _, row := range b.element["elements"].([]map[string]any) {
+				if row["tag"] == "markdown" {
+					wrote = append(wrote, row["content"].(string))
+				}
 			}
 		}
 		for _, plain := range []bool{false, true} {
@@ -469,7 +475,7 @@ func TestReplyStreamsTheAnswer(t *testing.T) {
 	}
 	card, _ := body["card"].(map[string]any)
 	data, _ := card["data"].(string)
-	if streaming, got := parts(t, data); streaming || !reflect.DeepEqual(got, []string{"markdown: One", "panel Tools (1) (open true): (succeed_filled green) Bash", "markdown: Two, three, four."}) {
+	if streaming, got := parts(t, data); streaming || !reflect.DeepEqual(got, []string{"panel Tools (1) (open true): One\n(succeed_filled green) Bash", "markdown: Two, three, four."}) {
 		t.Errorf("the finished card: streaming %v, %q", streaming, got)
 	}
 	// The log says how long Lark took to post the card and to finish it.
