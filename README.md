@@ -47,7 +47,7 @@ tether doctor
 tether run
 ```
 
-A run that a job starts posts once, when it ends, so a chat is not pinged for work in progress.
+A run that a job starts posts once, when it ends, so a chat is not pinged for work in progress. So does a run that answers another bot's message that does not mention the bot, which `bots = "always"` allows: nobody asked for either, and the agent can have either post nothing.
 
 To run it as a service on Linux, copy the `tether` binary to `/usr/local/bin/` and `systemd/tether@.service` to `/etc/systemd/system/`, and enable it for the user that owns the config: `systemctl enable --now tether@bot`. `systemctl reload` rereads the config file without stopping any run. A stop waits for running turns to finish, for as long as `run.drain`. The unit gives it 330 seconds (`TimeoutStopSec`), which fits the default drain of 5 minutes: raise both together. To cap memory, set `MemoryMax` on the unit: an agent that outgrows it is killed alone.
 
@@ -92,7 +92,7 @@ private = []               # paths each sender gets a copy of their own of
 
 [chat]
 respond = "mention"        # in groups: mention, always, never
-bots = "ignore"            # other bots' messages: ignore, mention
+bots = "ignore"            # other bots' messages: ignore, mention, always
 steps = "collapsed"        # the tool calls: collapsed (closed when the run ends), open, off
 thinking = "off"           # what the agent says it thought, among the steps: off, on
 inputs = "off"             # what the agent passed each tool call: off, on
@@ -141,7 +141,7 @@ The footer shows the tokens Claude Code reports for the turn. It reports a subag
 
 ## Permission to use a tool
 
-The agent's permission mode and rules are Claude Code's own: set them in `agent.args` and in Claude Code's settings. When they call for a prompt, the bridge asks in the chat, under the message the agent is answering, and shows the tool and its input. Only the sender of that message can answer; anyone else who presses is told so. A question still open when the run ends is closed as not answered, and a run that a job started is refused, since nobody is there to answer.
+The agent's permission mode and rules are Claude Code's own: set them in `agent.args` and in Claude Code's settings. When they call for a prompt, the bridge asks in the chat, under the message the agent is answering, and shows the tool and its input. Only the sender of that message can answer; anyone else who presses is told so. A question still open when the run ends is closed as not answered, and a run nobody asked for is refused, since nobody is there to answer.
 
 Claude Code's tool for asking the user a question (`AskUserQuestion`) is turned off, since the chat cannot answer one. The agent asks in its answer instead.
 
@@ -154,7 +154,7 @@ The bridge gives each agent process an MCP server with these tools, limited to t
 | `schedule_job`, `list_jobs`, `change_job` | Set, list, pause, resume and cancel jobs |
 | `read_messages` | Read the chat's or thread's latest messages |
 | `send_file` | Post a file or an image from disk where the answer goes; not one under a path in `agent.private` |
-| `stay_quiet` | Have a job's run post nothing |
+| `stay_quiet` | Have a run nobody asked for post nothing |
 
 ## What is not documented
 

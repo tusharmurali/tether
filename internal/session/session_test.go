@@ -881,6 +881,7 @@ func TestWhichMessagesAreAnswered(t *testing.T) {
 		"open":   {"respond": "always"},
 		"closed": {"respond": "never"},
 		"bots":   {"bots": "mention"},
+		"alerts": {"bots": "always"},
 	}}, nil)
 	for name, c := range map[string]struct {
 		msg  chat.Message
@@ -895,6 +896,8 @@ func TestWhichMessagesAreAnswered(t *testing.T) {
 		"bot, mentioning, where allowed": {chat.Message{ChatID: "bots", FromBot: true, Mentioned: true}, true},
 		"bot, not mentioning, allowed":   {chat.Message{ChatID: "bots", FromBot: true}, false},
 		"bot in an open group":           {chat.Message{ChatID: "open", FromBot: true}, false},
+		"bot, not mentioning, always":    {chat.Message{ChatID: "alerts", FromBot: true}, true},
+		"person where bots always are":   {chat.Message{ChatID: "alerts"}, false},
 		"bot in a direct chat":           {chat.Message{ChatID: "dm", Direct: true, FromBot: true}, false},
 	} {
 		if got := m.wanted(c.msg); got != c.want {
@@ -1424,6 +1427,41 @@ func TestPermitInARunNobodyAskedFor(t *testing.T) {
 	if len(f.chat.order) != 0 {
 		t.Errorf("%d cards were posted", len(f.chat.order))
 	}
+}
+
+func TestAnotherBotsMessagePostsOnceOrNotAtAll(t *testing.T) {
+	f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{ToolsURL: "http://tools", Settings: map[string]string{"respond": "mention", "bots": "always"}})
+	defer f.stop()
+
+	f.chat.in <- chat.Message{ID: "m0", ChatID: "oc_ops", FromBot: true, Text: "hello"}
+	f.chat.reply(t, 1)
+	f.chat.mu.Lock()
+	first := f.chat.first["card1"]
+	f.chat.mu.Unlock()
+	if first.State != chat.Done || first.Text() != "hi" {
+		t.Errorf("the reply was first posted as %+v; want only the finished answer", first)
+	}
+
+	// The agent may have such a run post nothing.
+	f.chat.in <- chat.Message{ID: "m1", ChatID: "oc_ops", FromBot: true, Text: "long"}
+	eventually(t, "the second run starts", func() bool { return len(f.agent.session(0).sent()) == 2 })
+	if out, err := f.m.Quiet(f.token(t, 0)); err != nil || out == "" {
+		t.Fatalf("quiet = %q, %v", out, err)
+	}
+	f.agent.session(0).finish()
+	eventually(t, "the quiet run ends", func() bool {
+		left, err := f.store.Unfinished()
+		return err == nil && len(left) == 0
+	})
+	// A bot that mentions this one is waiting for the answer.
+	f.chat.in <- chat.Message{ID: "m2", ChatID: "oc_ops", FromBot: true, Mentioned: true, Text: "long"}
+	if _, to := f.chat.await(t, 2, func(v chat.View) bool { return v.Text() == "working" }); to != "m2" {
+		t.Errorf("the second card answers %s; the quiet run posted after all", to)
+	}
+	if _, err := f.m.Quiet(f.token(t, 0)); err == nil {
+		t.Error("a run someone is waiting on was allowed to stay quiet")
+	}
+	f.agent.session(0).finish()
 }
 
 func TestRunNobodyAskedForPostsOnceOrNotAtAll(t *testing.T) {

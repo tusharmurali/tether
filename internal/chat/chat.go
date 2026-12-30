@@ -23,7 +23,7 @@ import (
 //	stop       whether a running reply offers a stop control
 var Settings = map[string][]string{
 	"respond":   {"mention", "always", "never"},
-	"bots":      {"ignore", "mention"},
+	"bots":      {"ignore", "mention", "always"},
 	"steps":     {"collapsed", "open", "off"},
 	"thinking":  {"off", "on"},
 	"inputs":    {"off", "on"},

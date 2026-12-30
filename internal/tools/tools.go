@@ -105,7 +105,8 @@ func server(b Backend, token string) *mcp.Server {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "stay_quiet",
-		Description: "Post nothing for this run. Only for a run that a job started: " +
+		Description: "Post nothing for this run. Only for a run nobody asked for, one that a job started " +
+			"or that answers another bot's message that does not mention you: " +
 			"call it when the run found nothing worth telling the chat.",
 	}, func(context.Context, *mcp.CallToolRequest, none) (*mcp.CallToolResult, any, error) {
 		return result(b.Quiet(token))

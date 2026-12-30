@@ -62,7 +62,7 @@ type actor struct {
 	last      request
 	token     string          // lets the running agent process act for this conversation
 	origin    chat.Message    // the message the process is working for; guarded by m.mu
-	unasked   bool            // nobody typed what the process is working on; guarded by m.mu
+	unasked   bool            // nobody is waiting for what the process is working on; guarded by m.mu
 	mute      bool            // the agent asked that this run post nothing; guarded by m.mu
 	quoted    map[string]bool // the messages already shown to the agent as replied to
 	unread    bool            // the session is new: it has not seen what its thread said before
@@ -264,7 +264,7 @@ func (a *actor) send(ctx context.Context, req request, text string) {
 // there.
 func (a *actor) react(ctx context.Context, req request) (clear func(answered bool)) {
 	ack, done := a.m.cfg().Ack, a.m.cfg().Done
-	if req.Unasked {
+	if req.unwatched() {
 		return func(bool) {}
 	}
 	reacted := make(chan func(context.Context) error, 1)
@@ -448,7 +448,7 @@ func (a *actor) begin(ctx context.Context) *turn {
 			req, t.asked = a.pending[0].req, a.pending[0].at
 		}
 		to := req.Msg
-		t.late, t.view.Stop, t.view.Settings = req.Unasked, a.scope, a.m.settings(to)
+		t.late, t.view.Stop, t.view.Settings = req.unwatched(), a.scope, a.m.settings(to)
 		t.view.Thinking = true // until it writes or calls a tool
 		a.turn = t
 		a.m.posting.Go(func() { a.m.post(ctx, to, t.views) })

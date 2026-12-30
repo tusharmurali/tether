@@ -171,6 +171,12 @@ type request struct {
 	Unasked bool
 }
 
+// unwatched reports whether nobody is waiting for what the request comes to:
+// a job's prompt, or another bot's message that does not mention this one.
+func (r request) unwatched() bool {
+	return r.Unasked || r.Msg.FromBot && !r.Msg.Mentioned
+}
+
 // handle takes an incoming message. What it returns is for whoever pressed
 // a control.
 func (m *Manager) handle(ctx context.Context, msg chat.Message) string {
@@ -292,7 +298,7 @@ func (m *Manager) rest(a *actor) {
 func (m *Manager) busy(a *actor, req request) {
 	m.mu.Lock()
 	delete(m.idle, a)
-	a.origin, a.unasked, a.mute = req.Msg, req.Unasked, false
+	a.origin, a.unasked, a.mute = req.Msg, req.unwatched(), false
 	if a.token != "" {
 		m.tokens[a.token] = a
 	}

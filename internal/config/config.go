@@ -100,7 +100,7 @@ type Settings struct {
 	// that mention the bot, "always" or "never". A direct message always is.
 	Respond string `toml:"respond"`
 	// Bots is which messages from other bots are answered: "ignore" for
-	// none, or "mention" for those that mention the bot.
+	// none, "mention" for those that mention the bot, or "always".
 	Bots string `toml:"bots"`
 	// Steps is whether a reply lists the agent's tool calls: "off", "open",
 	// or "collapsed" for a list that closes when the run ends and opens when

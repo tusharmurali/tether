@@ -18,7 +18,7 @@ func (m *Manager) wanted(msg chat.Message) bool {
 	respond, bots := m.setting(msg, "respond"), m.setting(msg, "bots")
 	switch {
 	case msg.FromBot:
-		return bots == "mention" && msg.Mentioned
+		return bots == "always" || bots == "mention" && msg.Mentioned
 	case msg.Direct:
 		return true
 	case respond == "always":
