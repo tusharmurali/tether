@@ -14,6 +14,7 @@ import (
 //	bots       which messages from other bots are answered
 //	steps      whether a reply lists the agent's tool calls, and whether the
 //	           list closes when the run ends
+//	thinking   whether a reply lists what the agent says it thought
 //	inputs     whether each tool call is listed with what the agent passed it,
 //	           not with what the agent says it is for
 //	footer     whether a finished reply says how long the run took and what
@@ -24,6 +25,7 @@ var Settings = map[string][]string{
 	"respond":   {"mention", "always", "never"},
 	"bots":      {"ignore", "mention"},
 	"steps":     {"collapsed", "open", "off"},
+	"thinking":  {"off", "on"},
 	"inputs":    {"off", "on"},
 	"footer":    {"off", "on"},
 	"streaming": {"on", "off"},
@@ -101,8 +103,9 @@ const (
 type Kind int
 
 const (
-	Text Kind = iota // some of the answer, in Markdown
-	Tool             // a tool call
+	Text    Kind = iota // some of the answer, in Markdown
+	Tool                // a tool call
+	Thought             // what the agent says it thought, in Markdown
 )
 
 // Item is one thing the agent wrote or did during a run.
@@ -158,7 +161,7 @@ func (v View) Empty() bool {
 		return false
 	}
 	for _, item := range v.Items {
-		if item.Kind == Tool && v.Settings["steps"] != "off" || item.Kind != Tool && item.Text != "" {
+		if item.Kind != Text && v.Settings["steps"] != "off" || item.Kind == Text && item.Text != "" {
 			return false
 		}
 	}
@@ -175,7 +178,7 @@ func (v View) Last() string { return text(v.Items[v.last():]) }
 // last returns where in v.Items the last of what the agent wrote starts.
 func (v View) last() int {
 	end := len(v.Items)
-	for end > 0 && v.Items[end-1].Kind == Tool {
+	for end > 0 && v.Items[end-1].Kind != Text {
 		end--
 	}
 	for end > 0 && v.Items[end-1].Kind == Text {

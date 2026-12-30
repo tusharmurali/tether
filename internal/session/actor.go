@@ -324,9 +324,12 @@ func (a *actor) event(ctx context.Context, ev agent.Event) {
 	switch ev.Kind {
 	case agent.Thinking:
 		t.view.Thinking = true
+		if ev.Text != "" && t.view.Settings["thinking"] == "on" {
+			t.add(chat.Thought, ev.Text)
+		}
 		a.show()
 	case agent.Text:
-		t.write(ev.Text)
+		t.add(chat.Text, ev.Text)
 		t.view.Thinking = false
 		a.show()
 	case agent.ToolUse:
@@ -348,7 +351,7 @@ func (a *actor) event(ctx context.Context, ev agent.Event) {
 		a.show()
 	case agent.TurnEnd:
 		if t.view.Text() == "" && ev.Text != "" {
-			t.write(ev.Text) // nothing of the answer arrived as it was written
+			t.add(chat.Text, ev.Text) // nothing of the answer arrived as it was written
 		}
 		t.view.State, t.view.Usage, t.view.Thinking = chat.Done, chat.Usage(ev.Usage), false
 		switch {
@@ -369,14 +372,14 @@ func (a *actor) event(ctx context.Context, ev agent.Event) {
 	}
 }
 
-// write adds to what the agent is writing, or starts a piece of its own when
-// the last thing in the reply is a tool call.
-func (t *turn) write(text string) {
-	if n := len(t.view.Items); n > 0 && t.view.Items[n-1].Kind == chat.Text {
+// add adds to what the agent is writing or thinking, or starts a piece of
+// its own when the last thing in the reply is of another kind.
+func (t *turn) add(kind chat.Kind, text string) {
+	if n := len(t.view.Items); n > 0 && t.view.Items[n-1].Kind == kind {
 		t.view.Items[n-1].Text += text
 		return
 	}
-	t.view.Items = append(t.view.Items, chat.Item{Text: text})
+	t.view.Items = append(t.view.Items, chat.Item{Kind: kind, Text: text})
 }
 
 // exited handles the agent process ending on its own.

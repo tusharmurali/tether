@@ -196,14 +196,14 @@ func laid(im images, v chat.View) (cards [][]block, end []block) {
 			body = append(body, weigh(block{text: part}))
 		}
 	}
-	// The answer starts after the last tool call of a run that has ended.
+	// The answer starts after the last step of a run that has ended.
 	answer := 0
 	for i, item := range items {
-		if item.Kind == chat.Tool && !running {
+		if item.Kind != chat.Text && !running {
 			answer = i + 1
 		}
 	}
-	// A row of the steps: a tool call, or what the agent wrote.
+	// A row of the steps: a tool call, or what the agent wrote or thought.
 	type row struct {
 		element map[string]any
 		call    bool
@@ -217,7 +217,11 @@ func laid(im images, v chat.View) (cards [][]block, end []block) {
 				calls++
 			}
 		}
-		return weigh(block{element: panel(fmt.Sprint("steps", len(body)), fmt.Sprintf("Tools (%d)", calls), open, elements...)})
+		title := "Thinking" // steps with no tool call are what the agent thought
+		if calls > 0 {
+			title = fmt.Sprintf("Tools (%d)", calls)
+		}
+		return weigh(block{element: panel(fmt.Sprint("steps", len(body)), title, open, elements...)})
 	}
 	// The steps since the agent last wrote are one group, or as many as it
 	// takes for a card to hold each. The latest of a running reply is open.
@@ -231,10 +235,10 @@ func laid(im images, v chat.View) (cards [][]block, end []block) {
 	}
 	for i, item := range items {
 		switch {
-		case !listed && (item.Kind == chat.Tool || i < answer): // the steps are not listed
+		case !listed && (item.Kind != chat.Text || i < answer): // the steps are not listed
 		case item.Kind == chat.Tool:
 			rows = append(rows, row{step(im, v, item), true})
-		case i < answer:
+		case item.Kind == chat.Thought || i < answer:
 			for _, part := range split(item.Text, func(part string) bool { return fits([]block{group([]row{{element: note(part)}}, false)}) }) {
 				rows = append(rows, row{element: note(part)})
 			}

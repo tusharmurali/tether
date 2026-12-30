@@ -259,6 +259,15 @@ func (s *fakeSession) Send(m agent.Message) error {
 	case "wait": // it writes nothing yet
 	case "long":
 		s.events <- agent.Event{Kind: agent.Text, Text: "working"}
+	case "think":
+		s.events <- agent.Event{Kind: agent.Thinking}
+		s.events <- agent.Event{Kind: agent.Thinking, Text: "List "}
+		s.events <- agent.Event{Kind: agent.Thinking, Text: "them."}
+		s.events <- agent.Event{Kind: agent.ToolUse, ToolID: "t1", Tool: "Bash", ToolInput: []byte(`{"command":"ls"}`)}
+		s.events <- agent.Event{Kind: agent.ToolResult, ToolID: "t1"}
+		s.events <- agent.Event{Kind: agent.Thinking, Text: "Two."}
+		s.events <- agent.Event{Kind: agent.Text, Text: "Two files."}
+		s.events <- agent.Event{Kind: agent.TurnEnd, Text: "Two files.", Answered: []string{m.ID}}
 	case "look":
 		s.events <- agent.Event{Kind: agent.Text, Text: "Looking."}
 		s.events <- agent.Event{Kind: agent.ToolUse, Tool: "Bash", ToolInput: []byte(`{"command":"ls"}`)}
@@ -1011,7 +1020,7 @@ func TestSetChangesWhatARunShows(t *testing.T) {
 	if v := say("6", "t", "hello"); v.Settings["inputs"] != "on" || v.Settings["steps"] != "off" {
 		t.Errorf("a thread's own value: %+v", v)
 	}
-	if v := say("7", "", "/set"); v.Text() != "bots: ignore\nfooter: \ninputs: \nrespond: mention\nsteps: off\nstop: \nstreaming:" {
+	if v := say("7", "", "/set"); v.Text() != "bots: ignore\nfooter: \ninputs: \nrespond: mention\nsteps: off\nstop: \nstreaming: \nthinking:" {
 		t.Errorf("list: %q", v.Text())
 	}
 	if v := say("8", "", "/set steps loud"); !strings.HasPrefix(v.Text(), "Usage: /set") {
@@ -1521,6 +1530,23 @@ func TestReplyIsPostedBeforeTheAgentWrites(t *testing.T) {
 	f.chat.in <- direct("m1", "wait")
 	if v, to := f.chat.await(t, 1, func(v chat.View) bool { return v.State == chat.Running }); len(v.Items) != 0 || v.Stop == "" || to != "m1" {
 		t.Errorf("the reply before any output = %+v to %s", v, to)
+	}
+}
+
+// What the agent says it thought is among a reply's steps where the chat
+// asks for it, and is no part of the answer.
+func TestReplyListsWhatTheAgentThought(t *testing.T) {
+	for thinking, want := range map[string][]chat.Item{
+		"on": {{Kind: chat.Thought, Text: "List them."}, {Kind: chat.Tool, ID: "t1", Tool: "Bash", Text: `{"command":"ls"}`, Done: true},
+			{Kind: chat.Thought, Text: "Two."}, {Kind: chat.Text, Text: "Two files."}},
+		"off": {{Kind: chat.Tool, ID: "t1", Tool: "Bash", Text: `{"command":"ls"}`, Done: true}, {Kind: chat.Text, Text: "Two files."}},
+	} {
+		f := startWith(t, filepath.Join(t.TempDir(), "db"), Config{Settings: map[string]string{"respond": "mention", "bots": "ignore", "thinking": thinking}})
+		f.chat.in <- direct("m1", "think")
+		if v, _ := f.chat.reply(t, 1); !slices.Equal(v.Items, want) || v.Text() != "Two files." || v.Last() != "Two files." {
+			t.Errorf("thinking %s: items %+v, text %q, last %q", thinking, v.Items, v.Text(), v.Last())
+		}
+		f.stop()
 	}
 }
 
