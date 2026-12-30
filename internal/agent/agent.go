@@ -34,7 +34,7 @@ type Kind int
 
 const (
 	Started    Kind = iota // the session is up; SessionID and Commands are set
-	Thinking               // the agent began to think, before it writes or calls a tool
+	Thinking               // the agent is thinking, before it writes or calls a tool; Text holds a piece of what it says it thought, if it says
 	Text                   // Text holds a piece of the answer
 	ToolUse                // the agent called Tool with ToolInput; ToolID names the call
 	ToolResult             // the call named by ToolID returned; Err is set if it failed

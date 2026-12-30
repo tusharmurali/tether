@@ -274,8 +274,9 @@ type line struct {
 			Type string `json:"type"`
 		} `json:"content_block"`
 		Delta struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
+			Type     string `json:"type"`
+			Text     string `json:"text"`
+			Thinking string `json:"thinking"`
 		} `json:"delta"`
 	} `json:"event"`
 	Message struct {
@@ -342,6 +343,11 @@ func parse(b []byte) []agent.Event {
 		}
 		if l.Parent == "" && l.Event.Type == "content_block_start" && l.Event.Block.Type == "thinking" {
 			return []agent.Event{{Kind: agent.Thinking}}
+		}
+		// Claude Code gives a summary of the thinking only where its
+		// showThinkingSummaries setting is on; otherwise the deltas are empty.
+		if l.Parent == "" && l.Event.Type == "content_block_delta" && l.Event.Delta.Type == "thinking_delta" && l.Event.Delta.Thinking != "" {
+			return []agent.Event{{Kind: agent.Thinking, Text: l.Event.Delta.Thinking}}
 		}
 	case "assistant":
 		// Text was already delivered by deltas, so only tool calls are read

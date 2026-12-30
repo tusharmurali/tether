@@ -100,6 +100,12 @@ func TestCard(t *testing.T) {
 		{Kind: chat.Tool, Tool: "Grep", Text: `{}`},
 		{Kind: chat.Text, Text: "Two files."},
 	}
+	thought := []chat.Item{
+		{Kind: chat.Thought, Text: "List them."},
+		{Kind: chat.Tool, Tool: "Bash", Text: `{"command":"ls"}`, Note: "List the files", Done: true},
+		{Kind: chat.Thought, Text: "Two."},
+		{Kind: chat.Text, Text: "Two files."},
+	}
 	on := map[string]string{"steps": "open", "inputs": "on", "footer": "on", "streaming": "on"}
 	for name, c := range map[string]struct {
 		view      chat.View
@@ -135,11 +141,20 @@ func TestCard(t *testing.T) {
 		}},
 		"finished, steps collapsed": {chat.View{State: chat.Done, Settings: map[string]string{"steps": "collapsed"}, Items: items[:2]}, false, []string{
 			"panel Tools (1) (open false): Looking.\n(succeed_filled green) Bash: List the files"}},
-		"finished, footer off":   {chat.View{State: chat.Done, Items: items[:1], Took: time.Second}, false, []string{"markdown: Looking."}},
-		"finished with no words": {chat.View{State: chat.Done}, false, []string{"div: Done."}},
-		"stopped":                {chat.View{State: chat.Stopped, Items: items[:1]}, false, []string{"markdown: Looking.", "div: Stopped."}},
-		"stopped before a word":  {chat.View{State: chat.Stopped}, false, []string{"div: Stopped."}},
-		"failed":                 {chat.View{State: chat.Failed, Items: items[:1], Note: "The run failed: x"}, false, []string{"markdown: Looking.", "div: The run failed: x"}},
+		"thinking it reports": {chat.View{Thinking: true, Items: thought[:1]}, false, []string{
+			"panel Thinking (open true): List them.", "div: (loading_outlined grey) Thinking…"}},
+		"under way, with what it thought": {chat.View{Items: thought}, false, []string{
+			"panel Tools (1) (open false): List them.\n(succeed_filled green) Bash: List the files\nTwo.", "markdown: Two files."}},
+		"finished, with what it thought": {chat.View{State: chat.Done, Items: thought}, false, []string{
+			"panel Tools (1) (open false): List them.\n(succeed_filled green) Bash: List the files\nTwo.", "markdown: Two files."}},
+		"finished, with what it thought and no step": {chat.View{State: chat.Done, Items: thought[2:]}, false, []string{
+			"panel Thinking (open false): Two.", "markdown: Two files."}},
+		"finished, with what it thought, steps off": {chat.View{State: chat.Done, Settings: map[string]string{"steps": "off"}, Items: thought}, false, []string{"markdown: Two files."}},
+		"finished, footer off":                      {chat.View{State: chat.Done, Items: items[:1], Took: time.Second}, false, []string{"markdown: Looking."}},
+		"finished with no words":                    {chat.View{State: chat.Done}, false, []string{"div: Done."}},
+		"stopped":                                   {chat.View{State: chat.Stopped, Items: items[:1]}, false, []string{"markdown: Looking.", "div: Stopped."}},
+		"stopped before a word":                     {chat.View{State: chat.Stopped}, false, []string{"div: Stopped."}},
+		"failed":                                    {chat.View{State: chat.Failed, Items: items[:1], Note: "The run failed: x"}, false, []string{"markdown: Looking.", "div: The run failed: x"}},
 		"a question": {chat.View{Items: []chat.Item{{Text: "May I use `Bash`?"}}, Note: `{"command":"ls"}`, Ask: "q1"}, false,
 			[]string{"markdown: May I use `Bash`?", `div: {"command":"ls"}`, "button: Allow", "button: Deny"}},
 		"not streaming": {chat.View{Settings: map[string]string{"streaming": "off"}}, false, nil},
