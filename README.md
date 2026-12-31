@@ -93,7 +93,7 @@ private = []               # paths each sender gets a copy of their own of
 [chat]
 respond = "mention"        # in groups: mention, always, never
 bots = "ignore"            # other bots' messages: ignore, mention, always
-steps = "collapsed"        # the tool calls: collapsed (closed when the run ends), open, off
+steps = "collapsed"        # the tool calls: collapsed, open, off
 thinking = "off"           # what the agent says it thought, among the steps: off, on
 inputs = "off"             # what the agent passed each tool call: off, on
 footer = "off"             # time and tokens used: off, on
@@ -127,15 +127,15 @@ A job's prompt reaches Claude Code declared as a scheduled run, so the agent kno
 
 The settings `respond`, `bots`, `steps`, `thinking`, `inputs`, `footer`, `streaming` and `stop` can be set for every chat in `[chat]`, for one chat in `[chats.<id>]`, and from a chat or a thread with `/set`.
 
-A finished reply is the steps the agent took, and then its answer. The answer is what the agent wrote after its last tool call, which is what Claude Code gives as the run's result. The steps are the tool calls before that and what the agent wrote between them, in the order they happened. Until a run ends, nothing says which of what the agent writes is its answer, so a running reply shows what the agent writes and the tool calls it makes in the order they happened: text, then the calls made after it as one group of steps, then more text. Nothing a running reply shows moves.
+A reply shows what the agent writes and the tool calls it makes in the order they happened: text, then the calls made after it as one group of steps, then more text. A finished reply is as it was when running: nothing a reply shows moves.
 
-Steps are under a small grey line that counts the tool calls, `3 tool calls`, and opens over them. In a running reply the latest group is open, and closes when the agent writes again; a reader who closes one keeps it closed. A finished reply has all its steps under one line, closed, and what the agent wrote between its tool calls is a line among them, in their small type. Each tool call is a line with the tool's name and what the agent says the call is for, where Claude Code has it say: `Bash: List the files`, `Read`. An icon before the line says how the call went: a green tick once it has returned, a loading mark while it runs, and a red cross if it failed or the run ended on it. `[lark.icons]` names images of your own to show in their place; the bridge gives them to Lark when it starts. Every call is listed. Steps too many for one card carry on in the next. Everyone in the chat can read the steps; with `inputs = "on"` a line is the tool's name and what the agent passed it, as Claude Code reports it, cut to 80 characters: `Bash {"command":"ls"}`.
+Steps are under a small grey line that counts the tool calls, `3 tool calls`, and opens over them. A group is closed unless `steps` is `open`, and stays as a reader leaves it. Each tool call is a line with the tool's name and what the agent says the call is for, where Claude Code has it say: `Bash: List the files`, `Read`. An icon before the line says how the call went: a green tick once it has returned, a loading mark while it runs, and a red cross if it failed or the run ended on it. `[lark.icons]` names images of your own to show in their place; the bridge gives them to Lark when it starts. Every call is listed. Steps too many for one card carry on in the next. Everyone in the chat can read the steps; with `inputs = "on"` a line is the tool's name and what the agent passed it, as Claude Code reports it, cut to 80 characters: `Bash {"command":"ls"}`.
 
 A running reply says the agent is thinking from when it has the message until it writes or calls a tool, and again once its tool calls have returned, as the last line of the reply.
 
 With `thinking` on, what the agent says it thought is a line among the steps, where it happened, in their small type; steps with no tool call are under `Thinking`. Claude Code reports a summary of its thinking only where its own setting `showThinkingSummaries` is on, and nothing otherwise.
 
-A reply's line in the list of chats is the end of the answer, what the agent wrote after its last tool call, without its Markdown marks. A card is as wide as the chat.
+A reply's line in the list of chats is the last of what the agent wrote, what it wrote after its last tool call, without its Markdown marks. A card is as wide as the chat.
 
 The footer shows the tokens Claude Code reports for the turn. It reports a subagent's tokens only in a total for the whole session, so the footer leaves them out.
 

@@ -103,8 +103,7 @@ type Settings struct {
 	// none, "mention" for those that mention the bot, or "always".
 	Bots string `toml:"bots"`
 	// Steps is whether a reply lists the agent's tool calls: "off", "open",
-	// or "collapsed" for a list that closes when the run ends and opens when
-	// clicked.
+	// or "collapsed" for a list that opens when clicked.
 	Steps string `toml:"steps"`
 	// Thinking is whether a reply lists, among its steps, what the agent
 	// says it thought: "on" or "off".

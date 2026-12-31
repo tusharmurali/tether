@@ -122,14 +122,11 @@ func encoded(v any) string {
 }
 
 // laid returns what each card of a reply holds, and what the last of them
-// ends with: how the run ended, and the controls. A finished reply is the
-// steps the agent took and then its answer. The answer is what it wrote
-// after its last tool call, which is what the agent's own result is. The
-// steps are the tool calls before that and what it wrote between them, in
-// order. Until the run ends nothing says which of what the agent writes is
-// its answer, so a running reply is what it wrote and did, in that order,
-// and nothing it shows moves. A card holds as much as Lark lets it, and a
-// reply longer than that takes several.
+// ends with: how the run ended, and the controls. A reply is what the agent
+// wrote and did, in the order it happened: text, then the tool calls made
+// after it as one group of steps, then more text. A finished reply is as it
+// was when running, so nothing it shows moves. A card holds as much as Lark
+// lets it, and a reply longer than that takes several.
 func laid(im images, v chat.View) (cards [][]block, end []block) {
 	var items []chat.Item
 	tools := 0
@@ -196,14 +193,7 @@ func laid(im images, v chat.View) (cards [][]block, end []block) {
 			body = append(body, weigh(block{text: part}))
 		}
 	}
-	// The answer starts after the last step of a run that has ended.
-	answer := 0
-	for i, item := range items {
-		if item.Kind != chat.Text && !running {
-			answer = i + 1
-		}
-	}
-	// A row of the steps: a tool call, or what the agent wrote or thought.
+	// A row of the steps: a tool call, or what the agent thought.
 	type row struct {
 		element map[string]any
 		call    bool
@@ -224,30 +214,30 @@ func laid(im images, v chat.View) (cards [][]block, end []block) {
 		return weigh(block{element: panel(fmt.Sprint("steps", len(body)), title, open, elements...)})
 	}
 	// The steps since the agent last wrote are one group, or as many as it
-	// takes for a card to hold each. The latest of a running reply is open.
+	// takes for a card to hold each.
 	var rows []row
-	steps := func(latest bool) {
+	steps := func() {
 		for len(rows) > 0 {
 			n := max(sort.Search(len(rows), func(n int) bool { return !fits([]block{group(rows[:n+1], false)}) }), 1)
-			body = append(body, group(rows[:n], v.Settings["steps"] == "open" || running && latest && n == len(rows)))
+			body = append(body, group(rows[:n], v.Settings["steps"] == "open"))
 			rows = rows[n:]
 		}
 	}
-	for i, item := range items {
+	for _, item := range items {
 		switch {
-		case !listed && (item.Kind != chat.Text || i < answer): // the steps are not listed
+		case item.Kind == chat.Text:
+			steps()
+			write(item.Text)
+		case !listed: // the steps are not listed
 		case item.Kind == chat.Tool:
 			rows = append(rows, row{step(im, v, item), true})
-		case item.Kind == chat.Thought || i < answer:
+		default:
 			for _, part := range split(item.Text, func(part string) bool { return fits([]block{group([]row{{element: note(part)}}, false)}) }) {
 				rows = append(rows, row{element: note(part)})
 			}
-		default:
-			steps(false)
-			write(item.Text)
 		}
 	}
-	steps(true)
+	steps()
 	// Streaming writes to the last thing the agent wrote, or to where the
 	// next will be.
 	if n := len(body); n > 0 && body[n-1].element == nil {
@@ -290,8 +280,8 @@ func step(im images, v chat.View, item chat.Item) map[string]any {
 	return marked(line(call), image, icon, color)
 }
 
-// note returns the line of the steps that shows what the agent wrote
-// between its tool calls, in the small type of the steps.
+// note returns the line of the steps that shows what the agent thought, in
+// the small type of the steps.
 func note(text string) map[string]any {
 	return map[string]any{"tag": "markdown", "content": text, "text_size": "notation"}
 }

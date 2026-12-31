@@ -13,7 +13,7 @@ import (
 //	respond    which messages in a group are answered
 //	bots       which messages from other bots are answered
 //	steps      whether a reply lists the agent's tool calls, and whether the
-//	           list closes when the run ends
+//	           list is open
 //	thinking   whether a reply lists what the agent says it thought
 //	inputs     whether each tool call is listed with what the agent passed it,
 //	           not with what the agent says it is for
