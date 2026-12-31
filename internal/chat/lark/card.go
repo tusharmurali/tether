@@ -219,7 +219,7 @@ func laid(im images, v chat.View) (cards [][]block, end []block) {
 		}
 		title := "Thinking" // steps with no tool call are what the agent thought
 		if calls > 0 {
-			title = fmt.Sprintf("Tools (%d)", calls)
+			title = plural(calls, "tool call")
 		}
 		return weigh(block{element: panel(fmt.Sprint("steps", len(body)), title, open, elements...)})
 	}
