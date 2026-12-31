@@ -81,7 +81,7 @@ domain = "https://open.larksuite.com"   # Feishu by default
 
 [lark.icons]               # images shown in place of Lark's icons on a reply's steps; each is a path
 done = ""                  # a tool call that returned
-running = ""               # one that has not yet, and the line that says the agent is thinking
+running = ""               # one that has not yet, and the line that says the agent is working
 failed = ""                # one that failed
 
 [agent]
@@ -131,7 +131,7 @@ A reply shows what the agent writes and the tool calls it makes in the order the
 
 Steps are under a small grey line that counts the tool calls, `3 tool calls`, and opens over them. A group is closed unless `steps` is `open`, and stays as a reader leaves it. Each tool call is a line with the tool's name and what the agent says the call is for, where Claude Code has it say: `Bash: List the files`, `Read`. An icon before the line says how the call went: a green tick once it has returned, a loading mark while it runs, and a red cross if it failed or the run ended on it. `[lark.icons]` names images of your own to show in their place; the bridge gives them to Lark when it starts. Every call is listed. Steps too many for one card carry on in the next. Everyone in the chat can read the steps; with `inputs = "on"` a line is the tool's name and what the agent passed it, as Claude Code reports it, cut to 80 characters: `Bash {"command":"ls"}`.
 
-A running reply says the agent is thinking from when it has the message until it writes or calls a tool, and again once its tool calls have returned, as the last line of the reply.
+A running reply says the agent is working, as its last line, from when the agent has the message until the run ends.
 
 With `thinking` on, what the agent says it thought is a line among the steps, where it happened, in their small type; steps with no tool call are under `Thinking`. Claude Code reports a summary of its thinking only where its own setting `showThinkingSummaries` is on, and nothing otherwise.
 

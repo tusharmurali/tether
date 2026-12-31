@@ -323,29 +323,21 @@ func (a *actor) event(ctx context.Context, ev agent.Event) {
 	}
 	switch ev.Kind {
 	case agent.Thinking:
-		t.view.Thinking = true
 		if ev.Text != "" && t.view.Settings["thinking"] == "on" {
 			t.add(chat.Thought, ev.Text)
 		}
 		a.show()
 	case agent.Text:
 		t.add(chat.Text, ev.Text)
-		t.view.Thinking = false
 		a.show()
 	case agent.ToolUse:
-		t.view.Thinking = false
 		t.view.Items = append(t.view.Items, chat.Item{Kind: chat.Tool, ID: ev.ToolID, Tool: ev.Tool, Text: bounded(string(ev.ToolInput)), Note: ev.ToolNote})
 		a.show()
 	case agent.ToolResult:
-		// With every call returned, the agent is thinking again.
-		t.view.Thinking = true
 		for i := range t.view.Items {
 			item := &t.view.Items[i]
 			if item.Kind == chat.Tool && item.ID == ev.ToolID {
 				item.Done, item.Failed = true, ev.Err != ""
-			}
-			if item.Kind == chat.Tool && !item.Done {
-				t.view.Thinking = false
 			}
 		}
 		a.show()
@@ -353,7 +345,7 @@ func (a *actor) event(ctx context.Context, ev agent.Event) {
 		if t.view.Text() == "" && ev.Text != "" {
 			t.add(chat.Text, ev.Text) // nothing of the answer arrived as it was written
 		}
-		t.view.State, t.view.Usage, t.view.Thinking = chat.Done, chat.Usage(ev.Usage), false
+		t.view.State, t.view.Usage = chat.Done, chat.Usage(ev.Usage)
 		switch {
 		case a.stopping:
 			t.view.State = chat.Stopped
@@ -449,7 +441,6 @@ func (a *actor) begin(ctx context.Context) *turn {
 		}
 		to := req.Msg
 		t.late, t.view.Stop, t.view.Settings = req.unwatched(), a.scope, a.m.settings(to)
-		t.view.Thinking = true // until it writes or calls a tool
 		a.turn = t
 		a.m.posting.Go(func() { a.m.post(ctx, to, t.views) })
 	}

@@ -157,8 +157,8 @@ func laid(im images, v chat.View) (cards [][]block, end []block) {
 		}
 		end = append(end, block{element: line(strings.Join(footer, " · "))})
 	}
-	if running && v.Thinking {
-		end = append(end, block{element: marked(line("Thinking…"), im.running, "loading_outlined", "grey")})
+	if running && v.Ask == "" {
+		end = append(end, block{element: marked(line("Working…"), im.running, "loading_outlined", "grey")})
 	}
 	if running && v.Stop != "" && v.Settings["stop"] != "off" {
 		end = append(end, block{element: button("Stop", "default", map[string]any{"stop": v.Stop})})

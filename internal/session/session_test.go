@@ -365,7 +365,7 @@ func TestAnswerAndWarmSession(t *testing.T) {
 	}
 	want := chat.Item{Kind: chat.Tool, ID: "t1", Tool: "Bash", Text: `{"command":"ls"}`, Note: "List the files", Done: true, Failed: true}
 	tools := of(v, chat.Tool)
-	if len(tools) != 1 || tools[0] != want || v.Thinking {
+	if len(tools) != 1 || tools[0] != want {
 		t.Errorf("tool calls = %+v", tools)
 	}
 	if v.Usage != (chat.Usage{InputTokens: 10, OutputTokens: 2}) || v.Took <= 0 {
@@ -1585,16 +1585,5 @@ func TestReplyListsWhatTheAgentThought(t *testing.T) {
 			t.Errorf("thinking %s: items %+v, text %q, last %q", thinking, v.Items, v.Text(), v.Last())
 		}
 		f.stop()
-	}
-}
-
-// A reply says the agent is thinking from when it has the message.
-func TestReplySaysTheAgentIsThinking(t *testing.T) {
-	f := start(t, filepath.Join(t.TempDir(), "db"))
-	defer f.stop()
-
-	f.chat.in <- direct("m1", "wait")
-	if v, _ := f.chat.await(t, 1, func(v chat.View) bool { return v.Thinking }); v.State != chat.Running || len(v.Items) != 0 {
-		t.Errorf("the reply before the agent has written = %+v", v)
 	}
 }
