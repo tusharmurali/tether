@@ -4,7 +4,6 @@ package claude
 
 import (
 	"bufio"
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/base64"
@@ -303,24 +302,14 @@ func blocks(raw json.RawMessage) []block {
 	return bs
 }
 
-// note returns what a tool call is for. Claude Code has the agent describe
-// some calls, such as a command, for the person reading along. A call with
-// no description is known by the first thing it was passed: the file it
-// reads, the pattern it searches for.
+// note returns what a tool call is for, where Claude Code has the agent
+// describe the call, such as a command, for the person reading along.
 func note(input json.RawMessage) string {
 	var described struct {
 		Description string `json:"description"`
 	}
 	json.Unmarshal(input, &described)
-	if described.Description != "" {
-		return described.Description
-	}
-	dec := json.NewDecoder(bytes.NewReader(input))
-	dec.Token() // the opening brace
-	dec.Token() // the first field's name
-	var first string
-	dec.Decode(&first)
-	return first
+	return described.Description
 }
 
 // parse turns one output line into its events. Lines the bridge has no use

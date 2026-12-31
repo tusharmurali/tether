@@ -125,7 +125,7 @@ func server(b Backend, token string) *mcp.Server {
 		if err := json.Unmarshal(req.Params.Arguments, &in); err != nil {
 			return nil, err
 		}
-		answer := map[string]any{"behavior": "allow", "updatedInput": in.Input}
+		answer := map[string]any{"behavior": "allow"}
 		if allow, why := b.Permit(ctx, token, in.Tool, in.Input); !allow {
 			answer = map[string]any{"behavior": "deny", "message": why}
 		}
